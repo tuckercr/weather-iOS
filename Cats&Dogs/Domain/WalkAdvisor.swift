@@ -342,10 +342,15 @@ enum WalkAdvisor {
         return hasBetterTime ? .okay : .poor
     }
 
+    /// The shortest "Good again" worth offering: a shorter gap between showers is skipped.
+    private static let minWindowSeconds = 3600
+
     /// The spell of walkable hours once rain the 15-minute forecast has stopping at `stop` is over:
     /// from the stop itself when its hour is walkable ("2:45 PM"), otherwise from the next walkable
-    /// hour, to the first hour after that isn't. Nil when no walkable hour is left in the look-ahead.
-    /// Same as Android's `windowAfterRain`.
+    /// hour, to the first hour after that isn't. A spell under `minWindowSeconds` (a dry 15 minutes
+    /// from 2:45 before a wet 3 PM) is skipped for the next walkable hour's spell, so it's "Good again
+    /// 4 to 6 PM", not "2:45 to 3 PM". Nil when no walkable hour is left in the look-ahead. Same as
+    /// Android's `windowAfterRain`.
     private static func windowAfterRain(
         _ slots: [HourlySlot],
         all: [HourlySlot],
@@ -354,14 +359,23 @@ enum WalkAdvisor {
         timeZone: TimeZone,
         _ thresholds: PetWeatherThresholds
     ) -> WalkWindow? {
-        guard let start = slots.indices.first(where: { i in
+        guard var start = slots.indices.first(where: { i in
             slots[i].epochSeconds.map { $0 + 3600 > stop } == true && isWalkable(slots[i], thresholds)
         }) else { return nil }
-        let slot = slots[start]
-        let from = max(slot.epochSeconds ?? stop, stop)
+        var from = max(slots[start].epochSeconds ?? stop, stop)
+        func end(after start: Int) -> Int? { all.indices.dropFirst(start + 1).first { !isWalkable(all[$0], thresholds) } }
+        var endIndex = end(after: start)
+        if let endIndex0 = endIndex, let endEpoch = all[endIndex0].epochSeconds, endEpoch - from < minWindowSeconds {
+            // Too short: the next walkable hour after it, which runs an hour or more.
+            guard let next = slots.indices.dropFirst(endIndex0 + 1).first(where: { isWalkable(slots[$0], thresholds) }),
+                  let nextStart = slots[next].epochSeconds else { return nil }
+            start = next
+            from = nextStart
+            endIndex = end(after: next)
+        }
         return WalkWindow(
-            startLabel: from == stop ? WeatherFormatting.clockTime(stop, timeZone: timeZone) : slot.timeLabel,
-            endLabel: all.indices.dropFirst(start + 1).first { !isWalkable(all[$0], thresholds) }.map { all[$0].timeLabel },
+            startLabel: from == stop ? WeatherFormatting.clockTime(stop, timeZone: timeZone) : slots[start].timeLabel,
+            endLabel: endIndex.map { all[$0].timeLabel },
             isTomorrow: isOnALaterDay(epoch: from, than: now, in: timeZone)
         )
     }

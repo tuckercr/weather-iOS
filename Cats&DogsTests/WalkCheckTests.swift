@@ -768,6 +768,9 @@ final class WalkCheckTests: XCTestCase {
         XCTAssertEqual(plain(shower?.nextWindow?.startLabel), "1:15 PM")
         XCTAssertEqual(shower?.nextWindow?.endLabel, "3 PM")
         XCTAssertEqual(shower?.nextWindow?.isTomorrow, false)
+        // A longer one to 2:30 leaves only half an hour before the wet 3 PM: too short to offer, so
+        // it's the next walkable hour's spell instead.
+        XCTAssertEqual(walk { (3 ... 9).contains($0) }?.nextWindow, WalkWindow(startLabel: "4 PM", endLabel: nil, isTomorrow: false))
         // When the hour the rain stops in isn't walkable, it's good again from the next walkable hour.
         let wetHour = walk(oneWet: true) { (3 ... 4).contains($0) }
         XCTAssertEqual(wetHour?.nextWindow, WalkWindow(startLabel: "2 PM", endLabel: "3 PM", isTomorrow: false))
