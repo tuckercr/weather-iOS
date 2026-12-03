@@ -70,13 +70,20 @@ final class RainOutlookTests: XCTestCase {
 
     func testRainLikelyAroundTheFirstHourWithTheHighestChance() {
         XCTAssertEqual(outlook(slots([20, 40, 70, 70, 30]))?.headline, "Rain likely around 5 PM")
-        // 50% counts as likely.
-        XCTAssertEqual(outlook(slots([20, 50, 30]))?.headline, "Rain likely around 4 PM")
+        // 60% counts as likely.
+        XCTAssertEqual(outlook(slots([20, 60, 30]))?.headline, "Rain likely around 4 PM")
     }
 
-    func testAChanceOfRainBelowFifty() {
+    func testLikelyStartsWhereTheWalkCardsRainDoesSoFiftyIsOnlyAChance() {
+        XCTAssertEqual(RainOutlook.likelyChance, 60)
+        XCTAssertEqual(RainOutlook.likelyChance, WalkAdvisor.likelyRainChance)
+        XCTAssertEqual(outlook(slots([50, 40, 20]))?.headline, "A chance of rain now")
+        XCTAssertEqual(outlook(slots([20, 50, 30]))?.headline, "A chance of rain around 4 PM")
+    }
+
+    func testAChanceOfRainBelowSixty() {
         XCTAssertEqual(outlook(slots([40, 30, 20]))?.headline, "A chance of rain now")
-        XCTAssertEqual(outlook(slots([30, 44, 20]))?.headline, "A chance of rain around 4 PM")
+        XCTAssertEqual(outlook(slots([30, 54, 20]))?.headline, "A chance of rain around 4 PM")
     }
 
     func testTheNextRainLineBecomesTheHeadline() {
@@ -95,9 +102,9 @@ final class RainOutlookTests: XCTestCase {
     }
 
     func testRainIsLikelyAtTheChanceAsShown() {
-        // 45% shows as 50%; 44% shows as 40%.
-        XCTAssertEqual(outlook(slots([20, 45, 30]))?.headline, "Rain likely around 4 PM")
-        XCTAssertEqual(outlook(slots([20, 44, 30]))?.headline, "A chance of rain around 4 PM")
+        // 55% shows as 60%; 54% shows as 50%.
+        XCTAssertEqual(outlook(slots([20, 55, 30]))?.headline, "Rain likely around 4 PM")
+        XCTAssertEqual(outlook(slots([20, 54, 30]))?.headline, "A chance of rain around 4 PM")
     }
 
     func testThePeakIsTheFirstHourAtTheHighestChanceAsShown() {

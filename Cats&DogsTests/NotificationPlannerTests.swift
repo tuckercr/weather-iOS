@@ -295,6 +295,25 @@ final class NotificationPlannerTests: XCTestCase {
         )
     }
 
+    func testRainTheQuarterHourForecastHasFallingAt830IsInTheBriefingsTitleAndPicture() {
+        // Planned at 7:00, with rain from 8:15 by the 15-minute forecast under a dry hourly forecast.
+        let wet = plan(rainFrom(8.25), now: at(7), settings: NotificationSettings(hasDog: true)).first { $0.identifier == "briefing_0" }
+        XCTAssertEqual(wet?.title, "15° and light rain in London")
+        XCTAssertEqual(wet?.mood, .rain)
+        // Raining now: the walk is the next hour, as on the walk card.
+        XCTAssertEqual(wet?.body, "High 18°, low 10°. Sunny's picked 9 AM for a walk.")
+        // Rain only from 9:15: the title is the hour's, and the hour's chance doesn't stop a walk now.
+        var slots = dry.map { slot($0) }
+        slots[2].precipitationChance = 40
+        let dryNow = plan([day(slots, quarters: rainFrom(9.25)[0].quarterHours)], now: at(7), settings: NotificationSettings(hasDog: true))
+            .first { $0.identifier == "briefing_0" }
+        XCTAssertEqual(dryNow?.title, "15° and clear in London")
+        XCTAssertEqual(dryNow?.mood, .fair)
+        XCTAssertEqual(dryNow?.body, "High 18°, low 10°. Sunny says now's a great time for a walk.")
+        // Without a 15-minute forecast reaching 8:30, the hour's chance stands.
+        XCTAssertEqual(briefingBody(slots, hasDog: true), "High 18°, low 10°. Sunny's picked 9 AM for a walk.")
+    }
+
     func testTheBriefingSwitchesQueueNoBriefings() {
         XCTAssertTrue(plan([day(dry.map { slot($0) })], settings: NotificationSettings(morningBriefing: false)).isEmpty)
         XCTAssertTrue(plan([day(dry.map { slot($0) })], settings: NotificationSettings(briefingRemotelyEnabled: false)).isEmpty)
@@ -347,18 +366,20 @@ final class NotificationPlannerTests: XCTestCase {
         XCTAssertEqual(walks.first?.body, "15° and clear in London. Sunny's waiting by the door. Storms from 1 PM, so be back by then.")
     }
 
-    private func walkWarning(after walkHour: Int, _ slots: [HourlySlot]) -> WalkWarning? {
-        NotificationPlanner.walkNudgeWarning(after: at(Double(walkHour)), slots: slots, thresholds: .standard, calendar: calendar)
+    private func walkWarning(after walkHour: Double, _ slots: [HourlySlot]) -> WalkWarning? {
+        NotificationPlanner.walkWarning(at: at(walkHour), slots: slots, timeZone: TimeZone(identifier: "UTC")!, thresholds: .standard)
     }
 
-    func testTheWalkNudgeWarnsOfHurricaneForceWindWithinThreeHours() {
+    func testTheWalkNudgeWarnsOfHurricaneForceWindAsTheWalkCardDoes() {
         XCTAssertEqual(walkWarning(after: 11, dry.map { slot($0, wind: $0 >= 13 ? 35 : 2) }), .hurricane(from: "1 PM"))
-        // Three hours after the walk hour starts still counts.
-        XCTAssertEqual(walkWarning(after: 11, dry.map { slot($0, wind: $0 >= 14 ? 35 : 2) }), .hurricane(from: "2 PM"))
+        // Later that day, beyond 6 hours, still counts: the card shows its Danger warning.
+        XCTAssertEqual(walkWarning(after: 11, dry.map { slot($0, wind: $0 >= 19 ? 35 : 2) }), .hurricane(from: "7 PM"))
     }
 
-    func testTheWalkNudgeWarnsOfLikelyStormsWithinThreeHours() {
+    func testTheWalkNudgeWarnsOfLikelyStormsWithinSixHours() {
         XCTAssertEqual(walkWarning(after: 11, dry.map { slot($0, rain: $0 == 13 ? 70 : 0, storms: $0 == 13) }), .storms(from: "1 PM"))
+        XCTAssertEqual(walkWarning(after: 11, dry.map { slot($0, rain: $0 == 17 ? 70 : 0, storms: $0 == 17) }), .storms(from: "5 PM"))
+        XCTAssertNil(walkWarning(after: 11, dry.map { slot($0, rain: $0 == 18 ? 70 : 0, storms: $0 == 18) }))
         // Maybe storms aren't worth it.
         XCTAssertNil(walkWarning(after: 11, dry.map { slot($0, rain: $0 == 13 ? 40 : 0, storms: $0 == 13) }))
     }
@@ -368,23 +389,33 @@ final class NotificationPlannerTests: XCTestCase {
         XCTAssertEqual(walkWarning(after: 11, slots), .hurricane(from: "2 PM"))
     }
 
-    func testNothingMoreThanThreeHoursAfterTheWalk() {
-        XCTAssertNil(walkWarning(after: 11, dry.map { slot($0, rain: $0 >= 15 ? 70 : 0, wind: $0 >= 15 ? 35 : 2, storms: $0 >= 15) }))
-    }
-
-    func testNothingOnTheNextDay() {
-        // A walk at 22:00, a hurricane from midnight.
+    func testTheNextDayOnlyWithinSixHours() {
+        // A walk at 22:00, a hurricane from midnight: within 6 hours, so the card warns of it.
         let slots = (6 ... 23).map { slot($0) } + (0 ... 3).map { slot($0, day: 1, wind: 35) }
-        XCTAssertNil(walkWarning(after: 22, slots))
-        // The same day's last hour still counts.
-        let lateHurricane = (6 ... 23).map { slot($0, wind: $0 == 23 ? 35 : 2) } + (0 ... 3).map { slot($0, day: 1) }
-        XCTAssertEqual(walkWarning(after: 22, lateHurricane), .hurricane(from: "11 PM"))
+        XCTAssertEqual(walkWarning(after: 22, slots), .hurricane(from: "0 AM"))
+        // A walk at 11:00, a hurricane tomorrow morning: not yet news.
+        XCTAssertNil(walkWarning(after: 11, (6 ... 23).map { slot($0) } + (6 ... 9).map { slot($0, day: 1, wind: 35) }))
     }
 
     func testHoursWithoutATimeDontCount() {
         var untimed = slot(12, wind: 35)
         untimed.epochSeconds = nil
         XCTAssertNil(walkWarning(after: 11, [slot(11), untimed, slot(13)]))
+    }
+
+    func testTheWalkNudgeWarnsAsTheWalkCardDoes() {
+        let settings = NotificationSettings(walkTime: true, hasDog: true)
+        func nudge(_ slots: [HourlySlot]) -> String? { plan([day(slots)], settings: settings).first { $0.kind == .walkTime }?.body }
+        let door = "15° and clear in London. Sunny's waiting by the door."
+        // Rain until 11:00, so the walk is at 11. Storms count within 6 hours (by 5 PM), hurricane
+        // force wind all day, as on the walk card.
+        func rainThen(_ hour: Int) -> Int { hour < 11 ? 90 : 0 }
+        XCTAssertEqual(nudge(dry.map { slot($0, rain: $0 == 17 ? 70 : rainThen($0), storms: $0 == 17) }), "\(door) Storms from 5 PM, so be back by then.")
+        XCTAssertEqual(nudge(dry.map { slot($0, rain: $0 == 18 ? 70 : rainThen($0), storms: $0 == 18) }), door)
+        XCTAssertEqual(
+            nudge(dry.map { slot($0, rain: rainThen($0), wind: $0 == 19 ? 35 : 2) }),
+            "\(door) Hurricane force winds from 7 PM, so be back by then."
+        )
     }
 
     func testSmokeThatClearsBeforeTheWalkIsNotMentioned() {
@@ -404,6 +435,21 @@ final class NotificationPlannerTests: XCTestCase {
 
         let walks = plan(good, settings: NotificationSettings(morningBriefing: false, walkTime: true, hasDog: true))
         XCTAssertEqual(walks.map(\.date), [at(8.5)])
+    }
+
+    func testWithTheWalkCardOffInRemoteConfigTheBriefingNamesNoWalkAndTheNudgeGoesThen() {
+        let good = [day(dry.map { slot($0) })]
+        let settings = NotificationSettings(walkTime: true, hasDog: true, walkCardRemotelyEnabled: false)
+        let planned = plan(good, settings: settings)
+
+        XCTAssertEqual(planned.first { $0.identifier == "briefing_0" }?.body, "High 18°, low 10°.")
+        // The briefing doesn't say it's a great time, so the Walk time switch's nudge does.
+        XCTAssertEqual(planned.filter { $0.kind == .walkTime }.map(\.date), [at(8.5)])
+        // Hurricane force wind is still said, for everyone.
+        XCTAssertEqual(
+            plan([day(dry.map { slot($0, wind: $0 >= 14 ? 35 : 2) })], settings: settings).first { $0.identifier == "briefing_0" }?.body,
+            "High 18°, low 10°. Hurricane force winds from 2 PM. Get everyone inside before then."
+        )
     }
 
     func testNoWalkNudgeOffAForecastMoreThanADayOld() {
@@ -550,6 +596,62 @@ final class NotificationPlannerTests: XCTestCase {
         XCTAssertTrue(alert?.title.hasPrefix("Rain starting around 8:30") == true)
         XCTAssertEqual(alert?.body, "Rain on the way in London. Walk now or wait it out.")
         XCTAssertEqual(alert?.rainStart, dayStart + 8 * hour + 1800)
+        // On the hour it reads "9 AM", as the walk card and the hourly strip do.
+        let onTheHour = plan(rainFrom(9), now: at(7.5), settings: NotificationSettings(morningBriefing: false, rain: true, hasDog: true)).first
+        XCTAssertEqual(onTheHour?.title, "Rain starting around 9 AM")
+    }
+
+    private func rainAlert(
+        _ weather: CurrentWeather = sampleWeather(),
+        hasDog: Bool = true,
+        walkCardEnabled: Bool = true,
+        forecast: [DayForecast]? = nil
+    ) -> String? {
+        NotificationPlanner.rainAlert(
+            weather: weather,
+            forecast: forecast ?? rainFrom(8.5),
+            now: at(7),
+            lastRainAlert: nil,
+            hasDog: hasDog,
+            walkCardEnabled: walkCardEnabled,
+            thresholds: .standard
+        )?.body
+    }
+
+    func testTheRainAlertSaysWalkNowOnlyWhenTheWalkCardWouldAtTheTimeItGoesOff() {
+        XCTAssertEqual(rainAlert(), "Rain on the way in London. Walk now or wait it out.")
+        // Too hot now (feels like 35°): no "walk now".
+        let base = sampleWeather()
+        let hot = CurrentWeather(
+            cityName: base.cityName, conditionMain: base.conditionMain, description: base.description, iconCode: base.iconCode,
+            temperature: 35, feelsLike: 35, tempMin: base.tempMin, tempMax: base.tempMax, humidityPercent: base.humidityPercent,
+            pressureHpa: base.pressureHpa, windSpeed: base.windSpeed, windDeg: base.windDeg, visibilityMeters: base.visibilityMeters,
+            cloudPercent: base.cloudPercent, units: base.units, timezoneOffsetSeconds: 0
+        )
+        XCTAssertEqual(rainAlert(hot), "Rain on the way in London. Misty's staying in.")
+        // The walk card switched off for everyone in Remote Config: no "walk now" either.
+        XCTAssertEqual(rainAlert(walkCardEnabled: false), "Rain on the way in London. Misty's staying in.")
+        // The hour the alert goes off in has a 40% chance, but the 15-minute forecast is dry until
+        // the rain: the walk still fits.
+        var chance = rainFrom(8.5)
+        chance[0].hourlySlots = dry.map { slot($0, rain: $0 == 7 ? 40 : 0) }
+        XCTAssertEqual(rainAlert(forecast: chance), "Rain on the way in London. Walk now or wait it out.")
+        // A storm hour keeps its chance.
+        chance[0].hourlySlots = dry.map { slot($0, rain: $0 == 7 ? 70 : 0, storms: $0 == 7) }
+        XCTAssertEqual(rainAlert(forecast: chance), "Rain on the way in London. Misty's staying in.")
+    }
+
+    func testTheRainAlertSaysWalkNowOnlyWhenTheVerdictOnNowIsAWalk() {
+        func check(_ factors: WalkFactor...) -> WalkCheck { WalkCheck(factors) }
+        XCTAssertTrue(NotificationPlanner.walkFitsBeforeRain(nil))
+        XCTAssertTrue(NotificationPlanner.walkFitsBeforeRain(check()))
+        XCTAssertTrue(NotificationPlanner.walkFitsBeforeRain(check(WalkFactor(reason: .air(band: 2, pollutant: nil), level: .fine))))
+        // Rain in the verdict is rain now (the reading's): the coming shower is already left out.
+        XCTAssertFalse(NotificationPlanner.walkFitsBeforeRain(check(WalkFactor(reason: .rain(likely: true), level: .wait))))
+        // Anything else the walk card would wait for.
+        XCTAssertFalse(NotificationPlanner.walkFitsBeforeRain(check(WalkFactor(reason: .dark, level: .wait))))
+        XCTAssertFalse(NotificationPlanner.walkFitsBeforeRain(check(WalkFactor(reason: .heat, level: .pottyOnly))))
+        XCTAssertFalse(NotificationPlanner.walkFitsBeforeRain(check(WalkFactor(reason: .storms(likely: true), level: .stayIn))))
     }
 
     func testWithoutADogTheRainAlertDoesNotMentionTheWalk() {

@@ -50,8 +50,10 @@ struct RainOutlook: Equatable {
     let detail: String
     let bars: [Bar]
 
-    /// From this chance the headline says rain is likely rather than a chance.
-    static let likelyChance = 50
+    /// From this chance the headline says rain is likely rather than a chance: where the walk card's
+    /// "then rain" starts too (`WalkAdvisor.likelyRainChance`), so the two never disagree. The dashed
+    /// line stays at 50%.
+    static let likelyChance = WalkAdvisor.likelyRainChance
     /// Less rain than this over the whole chart isn't worth a sentence.
     static let minTotalMm = 0.5
     static let minTotalInches = 0.01

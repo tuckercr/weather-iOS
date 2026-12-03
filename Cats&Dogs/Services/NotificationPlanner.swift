@@ -48,6 +48,13 @@ struct NotificationSettings: Equatable {
     var briefingRemotelyEnabled = true
     var walkTimeRemotelyEnabled = true
     var rainRemotelyEnabled = true
+    /// Remote Config `walk_card_enabled`: with the walk card hidden for everyone, the briefing names
+    /// no walk time and the rain alert suggests no walk, so neither gives one the screen doesn't.
+    var walkCardRemotelyEnabled = true
+
+    /// The briefing's walk sentence comes with a dog, and with the walk card on in Remote Config.
+    /// Same as Android's `briefingWalkOn`.
+    var briefingWalkOn: Bool { hasDog && walkCardRemotelyEnabled }
 }
 
 /// Plans the notifications from the cached weather. iOS can't run code at a set time, so everything
@@ -113,12 +120,22 @@ enum NotificationPlanner {
                        weather: weather,
                        forecast: forecast,
                        slots: slots,
-                       hasDog: settings.hasDog,
+                       hasDog: settings.briefingWalkOn,
                        thresholds: thresholds,
                        calendar: calendar
                    ) {
                     content = hourly
-                    mood = slot(at: date, in: slots).map { PetMood.forHour($0, thresholds: thresholds) }
+                    mood = slot(at: date, in: slots).map { slot in
+                        // Rain the 15-minute forecast has falling at 8:30, as in the title.
+                        rainNow(at: date, slot: slot, forecast: forecast).map {
+                            PetMood.forConditions(
+                                conditionMain: $0.main,
+                                iconCode: $0.iconCode,
+                                feelsLikeC: slot.units.toCelsius(slot.feelsLike),
+                                thresholds: thresholds
+                            )
+                        } ?? PetMood.forHour(slot, thresholds: thresholds)
+                    }
                 } else if let weather, age < dailyForecastTrustedFor {
                     content = forecastBriefingContent(at: date, weather: weather, forecast: forecast)
                 }
@@ -138,12 +155,18 @@ enum NotificationPlanner {
             for (day, briefing) in walkDates(on: now, calendar: calendar).enumerated() {
                 // One a day: none again on a day one has already gone off.
                 if walkNudgesGoneOff.contains(where: { calendar.isDate($0, inSameDayAs: briefing) }) { continue }
-                guard let slot = bestWalkSlot(after: briefing, slots: slots, thresholds: thresholds, calendar: calendar),
-                      let start = slot.date else { continue }
-                // The slot under way at 8:30 is "now": the briefing says so (it mentions the walk with
-                // a dog, which a nudge needs too), or without it the nudge goes with the briefing time.
+                guard let slot = bestWalkSlot(
+                    after: briefing,
+                    slots: slots,
+                    forecast: forecast,
+                    thresholds: thresholds,
+                    calendar: calendar
+                ), let start = slot.date else { continue }
+                // The slot under way at 8:30 is "now": the briefing says so, or when it doesn't (off,
+                // or with no walk sentence while the walk card is off in Remote Config) the nudge goes
+                // with the briefing time.
                 let covers = start <= briefing
-                if covers, briefingOn { continue }
+                if covers, briefingOn, settings.briefingWalkOn { continue }
                 let date = max(start, briefing)
                 // Not off a forecast more than a day old: unlike Android's, the nudge can't check the
                 // weather again when it goes off.
@@ -154,7 +177,7 @@ enum NotificationPlanner {
                     date: date,
                     title: String(localized: "Time for a walk", comment: "Walk reminder notification title"),
                     body: String(localized: "\(Int(slot.temperature.rounded()))° and \(conditionPhrase(slot)) in \(weather.cityName). Sunny's waiting by the door.", comment: "Walk reminder notification: temperature, the sky or weather (lower case), and the city. Sunny is the dog.")
-                        + walkNudgeTail(walkStart: start, from: date, slots: slots, thresholds: thresholds, calendar: calendar)
+                        + walkNudgeTail(at: date, slots: slots, timeZone: weather.timeZone, thresholds: thresholds, calendar: calendar)
                 ))
             }
         }
@@ -164,7 +187,9 @@ enum NotificationPlanner {
             forecast: forecast,
             now: now,
             lastRainAlert: lastRainAlert,
-            hasDog: settings.hasDog
+            hasDog: settings.hasDog,
+            walkCardEnabled: settings.walkCardRemotelyEnabled,
+            thresholds: thresholds
         ) {
             planned.append(alert)
         }
@@ -230,7 +255,9 @@ enum NotificationPlanner {
         // Forecast days are the city's, so today is the city's date at the briefing, not the device's.
         guard let slot = slot(at: date, in: slots),
               let day = forecast.day(of: date, in: weather.timeZone) else { return nil }
-        let title = String(localized: "\(Int(slot.temperature.rounded()))° and \(conditionPhrase(slot)) in \(weather.cityName)", comment: "Morning briefing title: temperature, the sky or weather (lower case), and the city")
+        // Rain the 15-minute forecast has falling at 8:30 is the hour's weather, as on the screen.
+        let condition = rainNow(at: date, slot: slot, forecast: forecast)?.description ?? conditionPhrase(slot)
+        let title = String(localized: "\(Int(slot.temperature.rounded()))° and \(condition) in \(weather.cityName)", comment: "Morning briefing title: temperature, the sky or weather (lower case), and the city")
         // As on the hero: the day's high and low, taking in the hour's temperature.
         var body = highLowLine(TodayDetails.highLow(temperature: slot.temperature, today: day), rainChance: day.precipitationChance)
         // The hour under way's weather is in the title, so storms are only news later in the day.
@@ -248,7 +275,8 @@ enum NotificationPlanner {
         if hasDog {
             // Bad-air hours are left out of the walk silently, so the briefing says why.
             let air = badAirPhrase(after: date, slots: slots, thresholds: thresholds, calendar: calendar)
-            if let best = bestWalkSlot(after: date, slots: slots, thresholds: thresholds, calendar: calendar), let start = best.date {
+            if let best = bestWalkSlot(after: date, slots: slots, forecast: forecast, thresholds: thresholds, calendar: calendar),
+               let start = best.date {
                 body += " " + (start <= date
                     ? String(localized: "Sunny says now's a great time for a walk.", comment: "Morning briefing notification. Sunny is the dog.")
                     : String(localized: "Sunny's picked \(best.timeLabel) for a walk.", comment: "Morning briefing notification. Sunny is the dog. The argument is a time."))
@@ -288,17 +316,19 @@ enum NotificationPlanner {
         return String(localized: "High \(high)°, low \(low)°.", comment: "Morning briefing notification: the day's high and low temperatures")
     }
 
-    /// The walk nudge's last sentence, if any: hurricane force wind or likely storms soon after the
-    /// walk hour (`walkNudgeWarning`), or else bad air from the nudge on (from `date`, not from 8:30:
-    /// smoke that cleared by then doesn't count). One sentence at most, in that order.
+    /// The walk nudge's last sentence, if any: the walk card's own warning at `date`, when the nudge
+    /// goes off (hurricane force wind in the next 6 hours or later that city day, or else likely
+    /// storms in the next 6 hours), so the nudge never says less than the card; or else bad air from
+    /// the nudge on (from `date`, not from 8:30: smoke that cleared by then doesn't count). One
+    /// sentence at most, in that order. Same as Android's `buildWalkTimeContent` with `walk.warning`.
     private static func walkNudgeTail(
-        walkStart: Date,
-        from date: Date,
+        at date: Date,
         slots: [HourlySlot],
+        timeZone: TimeZone,
         thresholds: PetWeatherThresholds,
         calendar: Calendar
     ) -> String {
-        switch walkNudgeWarning(after: walkStart, slots: slots, thresholds: thresholds, calendar: calendar) {
+        switch walkWarning(at: date, slots: slots, timeZone: timeZone, thresholds: thresholds) {
         case .hurricane(let time):
             return " " + String(localized: "Hurricane force winds from \(time), so be back by then.", comment: "Walk reminder notification, after the walk: hurricane force wind soon after. The argument is a time of day.")
         case .storms(let time):
@@ -309,41 +339,52 @@ enum NotificationPlanner {
         }
     }
 
-    /// How soon after the walk hour starts a later hour's hurricane or storms are worth a warning.
-    static let walkWarningAhead: TimeInterval = 3 * 60 * 60
-
-    /// Hurricane force wind, or else likely thunderstorms, in the first hour after the walk hour
-    /// (starting at `walkStart`) that starts within `walkWarningAhead` of it, on the same day. Hours
-    /// without a time don't count. Same rule as Android's.
-    static func walkNudgeWarning(
-        after walkStart: Date,
+    /// The walk card's warning (`WalkAdvice.warning`) as it will read at `date`, from the forecast
+    /// hours: the hour under way then stands in for the reading.
+    static func walkWarning(
+        at date: Date,
         slots: [HourlySlot],
-        thresholds: PetWeatherThresholds,
-        calendar: Calendar
+        timeZone: TimeZone,
+        thresholds: PetWeatherThresholds
     ) -> WalkWarning? {
-        let soon = slots.filter { slot in
-            guard let start = slot.date else { return false }
-            return start > walkStart
-                && start.timeIntervalSince(walkStart) <= walkWarningAhead
-                && calendar.isDate(start, inSameDayAs: walkStart)
-        }
-        if let slot = soon.first(where: WalkConditions.isHurricaneForce) {
-            return .hurricane(from: slot.timeLabel)
-        }
-        if let slot = soon.first(where: { WalkConditions.hasLikelyStorms($0, thresholds) }) {
-            return .storms(from: slot.timeLabel)
-        }
-        return nil
+        let upcoming = slots.upcoming(from: date)
+        guard let first = upcoming.first else { return nil }
+        return WalkAdvisor.advice(
+            currentFeelsLikeC: first.units.toCelsius(first.feelsLike),
+            upcoming: upcoming,
+            now: date,
+            timeZone: timeZone,
+            thresholds: thresholds
+        )?.warning
     }
 
-    /// The first walkable hour from the one under way at `date` to the end of that day.
+    /// The first walkable hour from the one under way at `date` to the end of that day. Where the
+    /// 15-minute forecast reaches `date`, it has the last word on rain in the hour under way, as on
+    /// the walk card (`WalkAdvisor.slotsForWalk`): rain falling then rules that hour out, and dry
+    /// leaves its rain chance out, except in a storm hour.
     static func bestWalkSlot(
         after date: Date,
         slots: [HourlySlot],
+        forecast: [DayForecast] = [],
         thresholds: PetWeatherThresholds,
         calendar: Calendar
     ) -> HourlySlot? {
-        restOfDay(from: date, slots, calendar: calendar).first { WalkAdvisor.isWalkable($0, thresholds) }
+        let rainingNow = NextRain.rainingNow(forecast, at: date)
+        return restOfDay(from: date, slots, calendar: calendar).first { slot in
+            guard let rainingNow, let start = slot.date, start <= date else { return WalkAdvisor.isWalkable(slot, thresholds) }
+            if rainingNow { return false }
+            var dry = slot
+            if !slot.iconCode.hasPrefix("11") { dry.precipitationChance = 0 }
+            return WalkAdvisor.isWalkable(dry, thresholds)
+        }
+    }
+
+    /// The rain or snow the 15-minute forecast has falling at `date` (as `CurrentWeather.withRainNow`
+    /// gives it), when the forecast hour under way then (`slot`) isn't already wet: what the
+    /// briefing's title and picture show.
+    static func rainNow(at date: Date, slot: HourlySlot, forecast: [DayForecast]) -> WmoWeatherCodes.Condition? {
+        guard !WalkAdvisor.isPrecipitating(conditionMain: StaleWeather.conditionMain(forIcon: slot.iconCode)) else { return nil }
+        return NextRain.conditionNow(forecast, at: date, isDay: !slot.iconCode.hasSuffix("n"))
     }
 
     /// The hours from the one under way at `date` to the end of that day: what the walk and the
@@ -388,14 +429,20 @@ enum NotificationPlanner {
     }
 
     /// "Rain starting around 3:15 PM" an hour before rain due within the 15-minute forecast, in the
-    /// daytime, and not again for rain whose alert has already gone off. Mentions the walk only with
-    /// a dog.
+    /// daytime, and not again for rain whose alert has already gone off. "Walk now or wait it out."
+    /// only with a dog, with the walk card on in Remote Config (`walkCardEnabled`), and when the walk
+    /// rules' verdict on the time it goes off is a walk (`walkFitsBeforeRain`); otherwise "Misty's
+    /// staying in.". Android judges that when the alert goes off, from the reading then; iOS plans it
+    /// ahead, so it judges the walk card as it will read at that time from the cached reading and
+    /// forecast.
     static func rainAlert(
         weather: CurrentWeather,
         forecast: [DayForecast],
         now: Date,
         lastRainAlert: RainAlertRecord?,
-        hasDog: Bool
+        hasDog: Bool,
+        walkCardEnabled: Bool = true,
+        thresholds: PetWeatherThresholds = .standard
     ) -> PlannedNotification? {
         guard case let .starting(start, snow) = NextRain.from(forecast.first?.quarterHours ?? [], now: now) else { return nil }
         let startDate = Date(timeIntervalSince1970: TimeInterval(start))
@@ -405,9 +452,13 @@ enum NotificationPlanner {
         cityCalendar.timeZone = weather.timeZone
         guard rainAlertHours.contains(cityCalendar.component(.hour, from: fire)) else { return nil }
         if let last = lastRainAlert, abs(start - last.rainStart) < rainAlertRepeat, last.fireDate <= now { return nil }
-        let time = WeatherFormatting.epochTime(start, timeZone: weather.timeZone)
+        // On the hour "3 PM", as on the walk card and the hourly strip.
+        let time = WeatherFormatting.clockTime(start, timeZone: weather.timeZone)
         let city = weather.cityName
-        let advice = hasDog
+        let walkNow = hasDog && walkCardEnabled && walkFitsBeforeRain(
+            WalkAdvisor.advice(for: weather, forecast: forecast, at: fire, thresholds: thresholds, hasDog: true)?.now
+        )
+        let advice = walkNow
             ? String(localized: "Walk now or wait it out.", comment: "Rain alert notification, about the walk")
             : String(localized: "Misty's staying in.", comment: "Rain alert notification without a dog. Misty is the cat.")
         return PlannedNotification(
@@ -423,5 +474,14 @@ enum NotificationPlanner {
             rainStart: start,
             snow: snow
         )
+    }
+
+    /// Whether "Walk now or wait it out" fits `walk`, the walk rules' verdict on now: only when the
+    /// walk card would say now is a great time. The rain the alert is about doesn't stand in the way,
+    /// since the 15-minute forecast says it's dry until then (`WalkAdvisor.slotsForWalk` leaves the
+    /// hour's chance out); rain in the reading, the dark, heat, hot pavement, bad air, wind or storms
+    /// do. No verdict (no forecast hours) doesn't stop it. Same as Android's `walkFitsBeforeRain`.
+    static func walkFitsBeforeRain(_ walk: WalkCheck?) -> Bool {
+        walk?.isWalkable ?? true
     }
 }

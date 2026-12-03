@@ -259,12 +259,14 @@ struct FakeRemoteConfig: NotificationRemoteConfig {
     var dailyWeatherNotificationsEnabled: Bool
     var walkTimeNotificationsEnabled: Bool
     var rainNotificationsEnabled: Bool
+    var walkCardEnabled: Bool
     var petWeatherThresholds = PetWeatherThresholds.standard
 
-    init(briefing: Bool = true, walkTime: Bool = true, rain: Bool = true) {
+    init(briefing: Bool = true, walkTime: Bool = true, rain: Bool = true, walkCard: Bool = true) {
         dailyWeatherNotificationsEnabled = briefing
         walkTimeNotificationsEnabled = walkTime
         rainNotificationsEnabled = rain
+        walkCardEnabled = walkCard
     }
 }
 

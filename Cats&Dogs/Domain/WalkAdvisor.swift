@@ -107,7 +107,8 @@ enum WalkAdvisor {
     private static let darkSoonSeconds = 3 * 3600
     /// Hurricane force wind or likely storms forecast this soon is worth a warning.
     private static let dangerAheadSeconds = 6 * 3600
-    /// A chance of rain at or above this is "rain"; from the walk limit up to it, "maybe rain".
+    /// A chance of rain at or above this is "rain"; from the walk limit up to it, "maybe rain". The
+    /// rain outlook's "Rain likely" starts here too, so the two cards never disagree on what's likely.
     static let likelyRainChance = 60
 
     /// Whether the current conditions are rain, drizzle, snow or a thunderstorm (as `PetMood` reads them).
@@ -127,7 +128,11 @@ enum WalkAdvisor {
     /// pavement out. `sunsetEpoch` is today's sunset, for the "gets dark" line.
     /// `darkNow` is the clock's word on darkness: the hour in progress keeps its daytime icon for the
     /// whole hour the sun sets in, so without it now could be "a great time" for up to an hour after
-    /// dark.
+    /// dark. Hurricane force wind in the hour under way's forecast counts as now, as the 8:30 briefing
+    /// says, since the reading can lag a storm's arrival. `rainStart` is the 15-minute forecast's next
+    /// rain: when it's rain or snow starting soon, a walk now is good until then, even when the hour
+    /// it falls in is walkable. `rainEnd` is when the 15-minute forecast has that rain stopping again:
+    /// the next window starts then ("Good again 2:45 to 5 PM"), and there's none without it.
     static func advice(
         currentFeelsLikeC: Double,
         upcoming: [HourlySlot],
@@ -139,9 +144,12 @@ enum WalkAdvisor {
         gustForceNow: Int? = nil,
         sunsetEpoch: Int? = nil,
         darkNow: Bool = false,
-        hasDog: Bool = true
+        hasDog: Bool = true,
+        rainStart: NextRain? = nil,
+        rainEnd: Int? = nil
     ) -> WalkAdvice? {
-        let horizon = Int(now.timeIntervalSince1970) + lookaheadSeconds
+        let nowEpoch = Int(now.timeIntervalSince1970)
+        let horizon = nowEpoch + lookaheadSeconds
         let slots = upcoming.prefix(lookaheadSlots).filter { ($0.epochSeconds ?? 0) <= horizon }
         guard let first = slots.first else { return nil }
         let check = WalkConditions.check(
@@ -150,7 +158,7 @@ enum WalkAdvisor {
             feelsLikeC: currentFeelsLikeC,
             conditionNow: conditionNow,
             windForceNow: windForceNow,
-            gustForceNow: gustForceNow,
+            gustForceNow: hurricaneUnderWay(slots, now: now) != nil ? WalkConditions.hurricaneForce : gustForceNow,
             darkNow: darkNow,
             hasDog: hasDog
         )
@@ -165,23 +173,55 @@ enum WalkAdvisor {
         let spellEnd = spellStart.flatMap { start in
             all.indices.dropFirst(start + 1).first { !isWalkable(all[$0], thresholds) }
         }
-        let nextWindow = spellEnd.flatMap { end in
-            slots.indices.dropFirst(end + 1).first { isWalkable(slots[$0], thresholds) }
-        }.map { start in
+        // A walk now cut short by rain or snow the 15-minute forecast has starting before the hourly
+        // spell ends: "Good until 2:30 PM, then rain".
+        var rainCut: (epoch: Int, snow: Bool)?
+        if rating == .great, case let .starting(start, snow) = rainStart,
+           start > nowEpoch, start <= nowEpoch + outlookSeconds,
+           start < (spellEnd.flatMap { all[$0].epochSeconds } ?? .max) {
+            rainCut = (start, snow)
+        }
+        // A spell of walkable hours from slots[start], to the first hour after it that isn't walkable.
+        func hourlyWindow(_ start: Int) -> WalkWindow {
             WalkWindow(
                 startLabel: slots[start].timeLabel,
                 endLabel: all.indices.dropFirst(start + 1).first { !isWalkable(all[$0], thresholds) }.map { all[$0].timeLabel },
                 isTomorrow: isOnALaterDay(slots[start], than: now, in: timeZone)
             )
         }
+        let nextWindow: WalkWindow? = if let rainCut {
+            if let rainEnd {
+                // Good again once the 15-minute forecast has the rain stopping, from the first
+                // walkable hour on: "Good again 2:45 to 5 PM".
+                windowAfterRain(slots, all: all, stop: rainEnd, now: now, timeZone: timeZone, thresholds)
+            } else {
+                // It doesn't stop within the 15-minute forecast's 2 hours: the hourly forecast's next
+                // walkable hour after them ("Good again 7 to 9 PM"), so the two can't disagree.
+                slots.indices.first { index in
+                    (slots[index].epochSeconds ?? .min) >= rainCut.epoch + NextRain.lookaheadSeconds
+                        && isWalkable(slots[index], thresholds)
+                }.map(hourlyWindow)
+            }
+        } else {
+            spellEnd.flatMap { end in
+                slots.indices.dropFirst(end + 1).first { isWalkable(slots[$0], thresholds) }
+            }.map(hourlyWindow)
+        }
+        let outlook: WalkOutlook? = if let rainCut {
+            .until(time: WeatherFormatting.clockTime(rainCut.epoch, timeZone: timeZone), change: rainCut.snow ? .snow : .rain)
+        } else if rating == .great {
+            outlook(slots, check: check, sunsetEpoch: sunsetEpoch, now: now, thresholds)
+        } else {
+            nil
+        }
         return WalkAdvice(
             rating: rating,
             bestTimeLabel: bestSlot?.timeLabel,
             pavementNow: first.pavementTemperature,
             bestTimeIsTomorrow: bestSlot.map { isOnALaterDay($0, than: now, in: timeZone) } ?? false,
-            outlook: rating == .great ? outlook(slots, check: check, sunsetEpoch: sunsetEpoch, now: now, thresholds) : nil,
+            outlook: outlook,
             now: check,
-            warning: warning(slots, check: check, now: now, thresholds),
+            warning: warning(slots, check: check, now: now, timeZone: timeZone, thresholds),
             bestTimeEndLabel: bestIndex == nil ? nil : spellEnd.map { all[$0].timeLabel },
             nextWindow: nextWindow,
             isNight: darkNow,
@@ -189,22 +229,31 @@ enum WalkAdvisor {
         )
     }
 
-    /// Hurricane force wind, or else likely thunderstorms, in an hour after the one under way and
-    /// within `dangerAheadSeconds`, when now doesn't already have it.
+    /// Hurricane force wind, or else likely thunderstorms, in an hour after the one under way, when
+    /// now doesn't already have it. Storms count within `dangerAheadSeconds`; hurricane force wind for
+    /// the rest of the city's day too, as the morning briefing warns of it, so the card never stays
+    /// quiet about a danger the 8:30 briefing named. Same as Android's `walkWarning`.
     private static func warning(
         _ slots: [HourlySlot],
         check: WalkCheck,
         now: Date,
+        timeZone: TimeZone,
         _ thresholds: PetWeatherThresholds
     ) -> WalkWarning? {
         // Hurricane force now already says to stay inside; nothing later adds to that.
         guard check.level < .danger else { return nil }
         let soon = Int(now.timeIntervalSince1970) + dangerAheadSeconds
-        // An hour without a time (a forecast cached before they were kept) isn't counted as soon.
-        let ahead = slots.dropFirst().filter { ($0.epochSeconds ?? .max) <= soon }
-        if let slot = ahead.first(where: WalkConditions.isHurricaneForce) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        // An hour without a time (a forecast cached before they were kept) isn't counted as soon, or
+        // as today.
+        func isSoon(_ slot: HourlySlot) -> Bool { (slot.epochSeconds ?? .max) <= soon }
+        func isToday(_ slot: HourlySlot) -> Bool { slot.date.map { calendar.isDate($0, inSameDayAs: now) } ?? false }
+        let later = slots.dropFirst()
+        if let slot = later.first(where: { (isSoon($0) || isToday($0)) && WalkConditions.isHurricaneForce($0) }) {
             return .hurricane(from: slot.timeLabel)
         }
+        let ahead = later.filter(isSoon)
         let stormsNow = check.factors.contains { if case .storms = $0.reason { true } else { false } }
         if !stormsNow, let slot = ahead.first(where: { WalkConditions.hasLikelyStorms($0, thresholds) }) {
             return .storms(from: slot.timeLabel)
@@ -224,19 +273,56 @@ enum WalkAdvisor {
         hasDog: Bool
     ) -> WalkAdvice? {
         let today = StaleWeather.withSunTimesToday(weather, at: now)
+        let quarters = forecast.first?.quarterHours ?? []
+        let rainStart = NextRain.from(quarters, now: now)
+        // When that rain stops again, for "Good again …" after it.
+        var rainEnd: Int?
+        if case let .starting(start, _) = rainStart,
+           case let .stopping(stop, _) = NextRain.from(quarters, now: Date(timeIntervalSince1970: TimeInterval(start))) {
+            rainEnd = stop
+        }
         return advice(
             currentFeelsLikeC: weather.units.toCelsius(weather.feelsLike),
-            upcoming: forecast.flatMap(\.hourlySlots).upcoming(from: now),
+            upcoming: slotsForWalk(forecast, at: now),
             now: now,
             timeZone: weather.timeZone,
             thresholds: thresholds,
-            conditionNow: weather.conditionMain,
+            // Rain the 15-minute forecast has falling now counts as raining now, as the hero shows it.
+            conditionNow: weather.withRainNow(forecast, at: now).conditionMain,
             windForceNow: TodayDetails.windForce(speed: weather.windSpeed, units: weather.units),
             gustForceNow: weather.windGust.map { TodayDetails.windForce(speed: $0, units: weather.units) },
             sunsetEpoch: today.sunsetEpoch,
             darkNow: StaleWeather.isDark(today, at: now),
-            hasDog: hasDog
+            hasDog: hasDog,
+            rainStart: rainStart,
+            rainEnd: rainEnd
         )
+    }
+
+    /// The hour under way (`slots` from it on), when its forecast has hurricane force wind: that counts
+    /// as now on the walk card and in the briefing, since the reading can lag a storm's arrival. Same
+    /// as Android's `hurricaneUnderWay`.
+    static func hurricaneUnderWay(_ slots: [HourlySlot], now: Date) -> HourlySlot? {
+        guard let first = slots.first,
+              (first.epochSeconds ?? .max) <= Int(now.timeIntervalSince1970),
+              WalkConditions.isHurricaneForce(first) else { return nil }
+        return first
+    }
+
+    /// The hourly slots from the hour under way, with that hour's rain chance left out when the
+    /// 15-minute forecast says it's dry now: the chance covers the whole hour, so "Rain starting
+    /// around 3:15 PM" would otherwise rule out a walk before it, while the rain alert says "Walk now
+    /// or wait it out" and the hourly strip's 40% gets a "Chance of showers." with no rain line. A
+    /// storm hour keeps its chance. Without a 15-minute forecast (OpenWeather cities) the hour's
+    /// chance stands. Same as Android's `slotsForWalk`.
+    static func slotsForWalk(_ forecast: [DayForecast], at now: Date) -> [HourlySlot] {
+        var slots = forecast.flatMap(\.hourlySlots).upcoming(from: now)
+        guard let first = slots.first,
+              (first.epochSeconds ?? .max) <= Int(now.timeIntervalSince1970),
+              !first.iconCode.hasPrefix("11"),
+              NextRain.rainingNow(forecast, at: now) == false else { return slots }
+        slots[0].precipitationChance = 0
+        return slots
     }
 
     /// Potty breaks only or worse says why; otherwise it's a walk now, a later walk, or no walk today.
@@ -256,8 +342,47 @@ enum WalkAdvisor {
         return hasBetterTime ? .okay : .poor
     }
 
+    /// The shortest "Good again" worth offering: a shorter gap between showers is skipped.
+    private static let minWindowSeconds = 3600
+
+    /// The spell of walkable hours once rain the 15-minute forecast has stopping at `stop` is over:
+    /// from the stop itself when its hour is walkable ("2:45 PM"), otherwise from the next walkable
+    /// hour, to the first hour after that isn't. A spell under `minWindowSeconds` (a dry 15 minutes
+    /// from 2:45 before a wet 3 PM) is skipped for the next walkable hour's spell, so it's "Good again
+    /// 4 to 6 PM", not "2:45 to 3 PM". Nil when no walkable hour is left in the look-ahead. Same as
+    /// Android's `windowAfterRain`.
+    private static func windowAfterRain(
+        _ slots: [HourlySlot],
+        all: [HourlySlot],
+        stop: Int,
+        now: Date,
+        timeZone: TimeZone,
+        _ thresholds: PetWeatherThresholds
+    ) -> WalkWindow? {
+        guard var start = slots.indices.first(where: { i in
+            slots[i].epochSeconds.map { $0 + 3600 > stop } == true && isWalkable(slots[i], thresholds)
+        }) else { return nil }
+        var from = max(slots[start].epochSeconds ?? stop, stop)
+        func end(after start: Int) -> Int? { all.indices.dropFirst(start + 1).first { !isWalkable(all[$0], thresholds) } }
+        var endIndex = end(after: start)
+        if let endIndex0 = endIndex, let endEpoch = all[endIndex0].epochSeconds, endEpoch - from < minWindowSeconds {
+            // Too short: the next walkable hour after it, which runs an hour or more.
+            guard let next = slots.indices.dropFirst(endIndex0 + 1).first(where: { isWalkable(slots[$0], thresholds) }),
+                  let nextStart = slots[next].epochSeconds else { return nil }
+            start = next
+            from = nextStart
+            endIndex = end(after: next)
+        }
+        return WalkWindow(
+            startLabel: from == stop ? WeatherFormatting.clockTime(stop, timeZone: timeZone) : slots[start].timeLabel,
+            endLabel: endIndex.map { all[$0].timeLabel },
+            isTomorrow: isOnALaterDay(epoch: from, than: now, in: timeZone)
+        )
+    }
+
     /// For a walk now: when the good spell ends and why, if that's within a few hours. Otherwise air
-    /// that's not quite bad, or sunset coming up.
+    /// that's not quite bad, or sunset coming up. (Rain the 15-minute forecast has starting sooner is
+    /// `advice`'s, as it also decides when it's good again.)
     private static func outlook(
         _ slots: [HourlySlot],
         check: WalkCheck,
@@ -266,7 +391,8 @@ enum WalkAdvisor {
         _ thresholds: PetWeatherThresholds
     ) -> WalkOutlook? {
         let nowEpoch = Int(now.timeIntervalSince1970)
-        if let end = slots.dropFirst().first(where: { !isWalkable($0, thresholds) }),
+        let end = slots.dropFirst().first(where: { !isWalkable($0, thresholds) })
+        if let end,
            let epoch = end.epochSeconds, epoch <= nowEpoch + outlookSeconds,
            let change = change(WalkConditions.check(end, thresholds: thresholds)) {
             return .until(time: end.timeLabel, change: change)
@@ -305,6 +431,10 @@ enum WalkAdvisor {
     /// Compared as calendar days in the city's own time zone, not the device's.
     private static func isOnALaterDay(_ slot: HourlySlot, than now: Date, in timeZone: TimeZone) -> Bool {
         guard let epoch = slot.epochSeconds else { return false }
+        return isOnALaterDay(epoch: epoch, than: now, in: timeZone)
+    }
+
+    private static func isOnALaterDay(epoch: Int, than now: Date, in timeZone: TimeZone) -> Bool {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return !calendar.isDate(Date(timeIntervalSince1970: TimeInterval(epoch)), inSameDayAs: now)
@@ -323,6 +453,45 @@ enum WalkAdvisor {
     /// already rules an hour out, so the suggested hour is a cooler one.
     static func isWalkable(_ slot: HourlySlot, _ thresholds: PetWeatherThresholds) -> Bool {
         WalkConditions.isWalkable(slot, thresholds)
+    }
+}
+
+extension CurrentWeather {
+    /// The reading with the hour under way's hurricane force wind (`WalkAdvisor.hurricaneUnderWay`)
+    /// when the reading has less: the walk card counts that wind as now, so the Wind tile and the hero
+    /// show it too, rather than a breeze beside "Stay inside, away from the windows.". Its direction
+    /// comes with it, in the reading's units; gusts stay the reading's. Same as Android's
+    /// `withHurricaneNow`.
+    func withHurricaneNow(_ forecast: [DayForecast], at now: Date) -> CurrentWeather {
+        guard let slot = WalkAdvisor.hurricaneUnderWay(forecast.flatMap(\.hourlySlots).upcoming(from: now), now: now),
+              TodayDetails.windForce(speed: windSpeed, units: units) < WalkConditions.hurricaneForce else { return self }
+        let speed = switch (slot.units, units) {
+        case (.imperial, .metric): slot.windSpeed * TodayDetails.metersPerSecondPerMph
+        case (.metric, .imperial): slot.windSpeed / TodayDetails.metersPerSecondPerMph
+        default: slot.windSpeed
+        }
+        return CurrentWeather(
+            cityName: cityName,
+            conditionMain: conditionMain,
+            description: description,
+            iconCode: iconCode,
+            temperature: temperature,
+            feelsLike: feelsLike,
+            tempMin: tempMin,
+            tempMax: tempMax,
+            humidityPercent: humidityPercent,
+            pressureHpa: pressureHpa,
+            windSpeed: speed,
+            windDeg: slot.windDeg,
+            windGust: windGust,
+            visibilityMeters: visibilityMeters,
+            cloudPercent: cloudPercent,
+            units: units,
+            sunriseEpoch: sunriseEpoch,
+            sunsetEpoch: sunsetEpoch,
+            timezoneOffsetSeconds: timezoneOffsetSeconds,
+            observedAtEpoch: observedAtEpoch
+        )
     }
 }
 

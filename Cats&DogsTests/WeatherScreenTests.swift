@@ -188,6 +188,67 @@ final class WeatherScreenTests: XCTestCase {
         XCTAssertNotNil(loaded?.walkAdvice)
     }
 
+    func testRainTheQuarterHourForecastHasFallingNowShowsOnTheHeroAndInTheWalkRules() {
+        var today = day(slots: (0 ..< 24).map { slot(dayStart + $0 * hour, temperature: 18) })
+        today.quarterHours = (0 ..< 12).map { QuarterHour(epochSeconds: noon + $0 * 900, precipitationMm: 0.5) }
+        let state = weatherState(make(current: .success(reading(observedAt: noon)), forecast: .success([today])))
+        XCTAssertEqual(state?.weather.description, "light rain")
+        XCTAssertEqual(state?.iconCodeNow, "10d")
+        XCTAssertEqual(state?.mood, .rain)
+        XCTAssertTrue(PetMood.rain.captions().contains(state?.heroCaption ?? ""), state?.heroCaption ?? "")
+        XCTAssertNotEqual(state?.walkAdvice?.rating, .great)
+        XCTAssertTrue(state?.tiles.groundWet ?? false)
+    }
+
+    func testTheHourUnderWaysHurricaneForceWindShowsOnTheWindTile() {
+        // A calm reading under an hour forecast at hurricane force: the walk card says Danger now, so
+        // the reading shown takes that hour's wind and direction too.
+        let slots = (0 ..< 24).map { h in
+            HourlySlot(
+                timeLabel: "\(h)", iconCode: "01d", description: "clear", temperature: 18, feelsLike: 18,
+                windSpeed: h == 12 ? 35 : 2, windDeg: h == 12 ? 220 : 0, humidity: 60, pressure: 1010, units: .metric,
+                localHour: h, epochSeconds: dayStart + h * hour
+            )
+        }
+        let state = weatherState(make(current: .success(reading(observedAt: noon)), forecast: .success([day(slots: slots)])))
+        XCTAssertEqual(state?.weather.windSpeed, 35)
+        XCTAssertEqual(state?.weather.windDeg, 220)
+        XCTAssertEqual(state?.walkAdvice?.rating, .danger)
+        // The hour after has a breeze again: the reading's own wind shows.
+        let after = weatherState(make(
+            current: .success(reading(observedAt: noon + hour)),
+            forecast: .success([day(slots: slots)]),
+            now: Date(timeIntervalSince1970: TimeInterval(noon + hour))
+        ))
+        XCTAssertEqual(after?.weather.windSpeed, 3)
+    }
+
+    func testHurricaneForceWindLaterTodayLeavesTheWalkCaptionsOut() {
+        // A fair noon, with hurricane force wind at 9 PM or none, over three days so each of the fair
+        // captions comes up.
+        func captions(hurricane: Bool) -> [String] {
+            (0 ..< 3).compactMap { offset in
+                let start = dayStart + offset * 24 * hour
+                let slots = (0 ..< 24).map { h in
+                    HourlySlot(
+                        timeLabel: "\(h)", iconCode: "01d", description: "clear", temperature: 18, feelsLike: 18,
+                        windSpeed: hurricane && h == 21 ? 35 : 2, windDeg: 0, humidity: 60, pressure: 1010, units: .metric,
+                        localHour: h, epochSeconds: start + h * hour
+                    )
+                }
+                let state = weatherState(make(
+                    current: .success(reading(observedAt: start + 12 * hour)),
+                    forecast: .success([day(slots: slots)]),
+                    now: Date(timeIntervalSince1970: TimeInterval(start + 12 * hour))
+                ))
+                if hurricane { XCTAssertEqual(state?.walkAdvice?.warning, .hurricane(from: "21")) }
+                return state?.heroCaption
+            }
+        }
+        XCTAssertTrue(captions(hurricane: false).contains("Perfect walkies weather! Off we go."))
+        XCTAssertFalse(captions(hurricane: true).contains { PetMood.walkSuggestions.contains($0) })
+    }
+
     func testThePavementTileNeedsADogAndAirQualityItsSwitch() {
         var hot = slot(noon, temperature: 35)
         hot.pavementTemperature = 55

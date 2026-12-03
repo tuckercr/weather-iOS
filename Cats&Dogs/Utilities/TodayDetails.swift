@@ -369,7 +369,7 @@ enum TodayDetails {
 
     /// The WMO upper bounds of each force, in m/s.
     private static let beaufortUpperBounds = [0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7]
-    private static let metersPerSecondPerMph = 0.44704
+    static let metersPerSecondPerMph = 0.44704
 
     /// 0 (calm) to 12 (hurricane force).
     static func windForce(speed: Double, units: WeatherUnits) -> Int {
