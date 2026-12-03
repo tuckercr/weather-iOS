@@ -55,6 +55,16 @@ final class NextRainTests: XCTestCase {
         XCTAssertTrue(next?.line(timeZone: TimeZone(identifier: "UTC")!).hasPrefix("Snow starting around 12:15") == true)
     }
 
+    func testTimesOnTheHourReadLikeTheHourLabels() {
+        let utc = TimeZone(identifier: "UTC")!
+        // `start` is midnight UTC: rain from 1 AM reads "1 AM", from 12:15 AM as before.
+        let onTheHour = NextRain.starting(epochSeconds: start + 3600, snow: false)
+        XCTAssertEqual(onTheHour.line(timeZone: utc), "Rain starting around 1 AM")
+        XCTAssertEqual(NextRain.stopping(epochSeconds: start + 3600, snow: true).line(timeZone: utc), "Snow stopping around 1 AM")
+        let quarterPast = NextRain.starting(epochSeconds: start + 900, snow: false).line(timeZone: utc)
+        XCTAssertEqual(quarterPast.replacingOccurrences(of: "\u{202F}", with: " "), "Rain starting around 12:15 AM")
+    }
+
     func testItReadsFromTheQuarterInProgress() {
         // 20 minutes in: the first quarter is over, so the rain in the second is "now".
         XCTAssertEqual(

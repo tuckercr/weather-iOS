@@ -596,6 +596,9 @@ final class NotificationPlannerTests: XCTestCase {
         XCTAssertTrue(alert?.title.hasPrefix("Rain starting around 8:30") == true)
         XCTAssertEqual(alert?.body, "Rain on the way in London. Walk now or wait it out.")
         XCTAssertEqual(alert?.rainStart, dayStart + 8 * hour + 1800)
+        // On the hour it reads "9 AM", as the walk card and the hourly strip do.
+        let onTheHour = plan(rainFrom(9), now: at(7.5), settings: NotificationSettings(morningBriefing: false, rain: true, hasDog: true)).first
+        XCTAssertEqual(onTheHour?.title, "Rain starting around 9 AM")
     }
 
     private func rainAlert(

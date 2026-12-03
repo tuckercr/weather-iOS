@@ -72,15 +72,17 @@ enum NextRain: Equatable {
         return WmoWeatherCodes.condition(code, isDay: isDay)
     }
 
+    /// The line, with the time on the hour as "3 PM", as on the walk card and the hourly strip. The
+    /// rain outlook's headline and the rain alert's title use the same words.
     func line(timeZone: TimeZone) -> String {
         switch self {
         case let .starting(epoch, snow):
-            let time = WeatherFormatting.epochTime(epoch, timeZone: timeZone)
+            let time = WeatherFormatting.clockTime(epoch, timeZone: timeZone)
             return snow
                 ? String(localized: "Snow starting around \(time)", comment: "Next rain line. The argument is a time.")
                 : String(localized: "Rain starting around \(time)", comment: "Next rain line. The argument is a time.")
         case let .stopping(epoch, snow):
-            let time = WeatherFormatting.epochTime(epoch, timeZone: timeZone)
+            let time = WeatherFormatting.clockTime(epoch, timeZone: timeZone)
             return snow
                 ? String(localized: "Snow stopping around \(time)", comment: "Next rain line. The argument is a time.")
                 : String(localized: "Rain stopping around \(time)", comment: "Next rain line. The argument is a time.")

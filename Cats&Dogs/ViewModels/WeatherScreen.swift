@@ -123,7 +123,8 @@ struct WeatherScreenState {
     /// The screen's clock when this was worked out.
     let now: Date
     /// The reading shown as now: the latest, or the cached forecast's hour standing in for one
-    /// too old to show, with the rain the 15-minute forecast has falling now (`withRainNow`).
+    /// too old to show, with the rain the 15-minute forecast has falling now (`withRainNow`) and the
+    /// hour under way's hurricane force wind (`withHurricaneNow`).
     let weather: CurrentWeather
     /// True when `weather` is that forecast hour: there's no cloud cover or visibility to show.
     let showingForecast: Bool
@@ -191,8 +192,9 @@ struct WeatherScreenState {
     ) {
         let days = forecast.successValue ?? []
         // Rain the 15-minute forecast has falling now shows on the hero (mood, icon and words) and in
-        // the walk rules, so nothing beside "Rain for the next 2 hours" says it's dry.
-        let weather = reading.withRainNow(days, at: now)
+        // the walk rules, so nothing beside "Rain for the next 2 hours" says it's dry; and the hour
+        // under way's hurricane force wind, which the walk card counts as now, shows on the Wind tile.
+        let weather = reading.withRainNow(days, at: now).withHurricaneNow(days, at: now)
         let timeZone = weather.timeZone
         self.now = now
         self.weather = weather

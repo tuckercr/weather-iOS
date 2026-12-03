@@ -87,4 +87,19 @@ enum WeatherFormatting {
         formatter.dateFormat = "h:mm a"
         return formatter.string(from: date)
     }
+
+    /// A clock time as the hour labels read it (`ForecastAggregator`'s "h a"): "3 PM" on the hour,
+    /// otherwise "2:30 PM", so a time from the 15-minute forecast sits beside the hourly ones ("Good
+    /// until 3 PM", "Good again 2:45 to 5 PM"). Same as Android's `formatClockTime`.
+    static func clockTime(_ epochSeconds: Int, timeZone: TimeZone = .current) -> String {
+        let date = Date(timeIntervalSince1970: TimeInterval(epochSeconds))
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        guard calendar.component(.minute, from: date) == 0 else { return epochTime(epochSeconds, timeZone: timeZone) }
+        let formatter = DateFormatter()
+        formatter.timeZone = timeZone
+        formatter.locale = .current
+        formatter.dateFormat = "h a"
+        return formatter.string(from: date)
+    }
 }

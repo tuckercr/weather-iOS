@@ -14,6 +14,17 @@ final class WeatherFormattingTests: XCTestCase {
         XCTAssertTrue(tokyo.hasPrefix("7:13"), tokyo)
     }
 
+    func testClockTimesReadLikeTheHourLabelsOnTheHour() {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        // 2023-11-14 22:00 UTC: "10 PM", as the hourly strip labels it, and "7 AM" in Tokyo.
+        let onTheHour = epoch - 13 * 60 - 20
+        XCTAssertEqual(WeatherFormatting.clockTime(onTheHour, timeZone: utc), "10 PM")
+        XCTAssertEqual(WeatherFormatting.clockTime(onTheHour, timeZone: TimeZone(secondsFromGMT: 9 * 3600)!), "7 AM")
+        // Off the hour, as `epochTime` reads it. In India (UTC+5:30) the same instant isn't on the hour.
+        XCTAssertEqual(WeatherFormatting.clockTime(onTheHour + 900, timeZone: utc), WeatherFormatting.epochTime(onTheHour + 900, timeZone: utc))
+        XCTAssertTrue(WeatherFormatting.clockTime(onTheHour, timeZone: TimeZone(secondsFromGMT: 19800)!).hasPrefix("3:30"))
+    }
+
     func testCurrentWeatherUsesTheCitysOffsetFromTheApi() async {
         let api = ScriptedWeatherAPI()
         api.onCurrent = { _ in

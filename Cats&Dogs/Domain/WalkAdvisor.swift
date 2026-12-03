@@ -131,7 +131,8 @@ enum WalkAdvisor {
     /// dark. Hurricane force wind in the hour under way's forecast counts as now, as the 8:30 briefing
     /// says, since the reading can lag a storm's arrival. `rainStart` is the 15-minute forecast's next
     /// rain: when it's rain or snow starting soon, a walk now is good until then, even when the hour
-    /// it falls in is walkable.
+    /// it falls in is walkable. `rainEnd` is when the 15-minute forecast has that rain stopping again:
+    /// the next window starts then ("Good again 2:45 to 5 PM"), and there's none without it.
     static func advice(
         currentFeelsLikeC: Double,
         upcoming: [HourlySlot],
@@ -144,20 +145,20 @@ enum WalkAdvisor {
         sunsetEpoch: Int? = nil,
         darkNow: Bool = false,
         hasDog: Bool = true,
-        rainStart: NextRain? = nil
+        rainStart: NextRain? = nil,
+        rainEnd: Int? = nil
     ) -> WalkAdvice? {
         let nowEpoch = Int(now.timeIntervalSince1970)
         let horizon = nowEpoch + lookaheadSeconds
         let slots = upcoming.prefix(lookaheadSlots).filter { ($0.epochSeconds ?? 0) <= horizon }
         guard let first = slots.first else { return nil }
-        let hurricaneUnderWay = (first.epochSeconds ?? .max) <= nowEpoch && WalkConditions.isHurricaneForce(first)
         let check = WalkConditions.check(
             first,
             thresholds: thresholds,
             feelsLikeC: currentFeelsLikeC,
             conditionNow: conditionNow,
             windForceNow: windForceNow,
-            gustForceNow: hurricaneUnderWay ? WalkConditions.hurricaneForce : gustForceNow,
+            gustForceNow: hurricaneUnderWay(slots, now: now) != nil ? WalkConditions.hurricaneForce : gustForceNow,
             darkNow: darkNow,
             hasDog: hasDog
         )
@@ -172,23 +173,44 @@ enum WalkAdvisor {
         let spellEnd = spellStart.flatMap { start in
             all.indices.dropFirst(start + 1).first { !isWalkable(all[$0], thresholds) }
         }
-        let nextWindow = spellEnd.flatMap { end in
-            slots.indices.dropFirst(end + 1).first { isWalkable(slots[$0], thresholds) }
-        }.map { start in
-            WalkWindow(
-                startLabel: slots[start].timeLabel,
-                endLabel: all.indices.dropFirst(start + 1).first { !isWalkable(all[$0], thresholds) }.map { all[$0].timeLabel },
-                isTomorrow: isOnALaterDay(slots[start], than: now, in: timeZone)
-            )
+        // A walk now cut short by rain or snow the 15-minute forecast has starting before the hourly
+        // spell ends: "Good until 2:30 PM, then rain".
+        var rainCut: (epoch: Int, snow: Bool)?
+        if rating == .great, case let .starting(start, snow) = rainStart,
+           start > nowEpoch, start <= nowEpoch + outlookSeconds,
+           start < (spellEnd.flatMap { all[$0].epochSeconds } ?? .max) {
+            rainCut = (start, snow)
+        }
+        let nextWindow: WalkWindow? = if rainCut != nil {
+            // Good again once the 15-minute forecast has the rain stopping, from the first walkable
+            // hour on: "Good again 2:45 to 5 PM". Nothing when it doesn't stop within its 2 hours.
+            rainEnd.flatMap { stop in
+                windowAfterRain(slots, all: all, stop: stop, now: now, timeZone: timeZone, thresholds)
+            }
+        } else {
+            spellEnd.flatMap { end in
+                slots.indices.dropFirst(end + 1).first { isWalkable(slots[$0], thresholds) }
+            }.map { start in
+                WalkWindow(
+                    startLabel: slots[start].timeLabel,
+                    endLabel: all.indices.dropFirst(start + 1).first { !isWalkable(all[$0], thresholds) }.map { all[$0].timeLabel },
+                    isTomorrow: isOnALaterDay(slots[start], than: now, in: timeZone)
+                )
+            }
+        }
+        let outlook: WalkOutlook? = if let rainCut {
+            .until(time: WeatherFormatting.clockTime(rainCut.epoch, timeZone: timeZone), change: rainCut.snow ? .snow : .rain)
+        } else if rating == .great {
+            outlook(slots, check: check, sunsetEpoch: sunsetEpoch, now: now, thresholds)
+        } else {
+            nil
         }
         return WalkAdvice(
             rating: rating,
             bestTimeLabel: bestSlot?.timeLabel,
             pavementNow: first.pavementTemperature,
             bestTimeIsTomorrow: bestSlot.map { isOnALaterDay($0, than: now, in: timeZone) } ?? false,
-            outlook: rating == .great
-                ? outlook(slots, check: check, sunsetEpoch: sunsetEpoch, now: now, timeZone: timeZone, rainStart: rainStart, thresholds)
-                : nil,
+            outlook: outlook,
             now: check,
             warning: warning(slots, check: check, now: now, timeZone: timeZone, thresholds),
             bestTimeEndLabel: bestIndex == nil ? nil : spellEnd.map { all[$0].timeLabel },
@@ -242,6 +264,14 @@ enum WalkAdvisor {
         hasDog: Bool
     ) -> WalkAdvice? {
         let today = StaleWeather.withSunTimesToday(weather, at: now)
+        let quarters = forecast.first?.quarterHours ?? []
+        let rainStart = NextRain.from(quarters, now: now)
+        // When that rain stops again, for "Good again …" after it.
+        var rainEnd: Int?
+        if case let .starting(start, _) = rainStart,
+           case let .stopping(stop, _) = NextRain.from(quarters, now: Date(timeIntervalSince1970: TimeInterval(start))) {
+            rainEnd = stop
+        }
         return advice(
             currentFeelsLikeC: weather.units.toCelsius(weather.feelsLike),
             upcoming: slotsForWalk(forecast, at: now),
@@ -255,8 +285,19 @@ enum WalkAdvisor {
             sunsetEpoch: today.sunsetEpoch,
             darkNow: StaleWeather.isDark(today, at: now),
             hasDog: hasDog,
-            rainStart: NextRain.from(forecast.first?.quarterHours ?? [], now: now)
+            rainStart: rainStart,
+            rainEnd: rainEnd
         )
+    }
+
+    /// The hour under way (`slots` from it on), when its forecast has hurricane force wind: that counts
+    /// as now on the walk card and in the briefing, since the reading can lag a storm's arrival. Same
+    /// as Android's `hurricaneUnderWay`.
+    static func hurricaneUnderWay(_ slots: [HourlySlot], now: Date) -> HourlySlot? {
+        guard let first = slots.first,
+              (first.epochSeconds ?? .max) <= Int(now.timeIntervalSince1970),
+              WalkConditions.isHurricaneForce(first) else { return nil }
+        return first
     }
 
     /// The hourly slots from the hour under way, with that hour's rain chance left out when the
@@ -292,25 +333,42 @@ enum WalkAdvisor {
         return hasBetterTime ? .okay : .poor
     }
 
-    /// For a walk now: when the good spell ends and why, if that's within a few hours. Rain or snow
-    /// the 15-minute forecast has starting before then (`rainStart`) ends it at that time ("Good until
-    /// 2:30 PM, then rain"), as the next-rain line says. Otherwise air that's not quite bad, or sunset
-    /// coming up.
+    /// The spell of walkable hours once rain the 15-minute forecast has stopping at `stop` is over:
+    /// from the stop itself when its hour is walkable ("2:45 PM"), otherwise from the next walkable
+    /// hour, to the first hour after that isn't. Nil when no walkable hour is left in the look-ahead.
+    /// Same as Android's `windowAfterRain`.
+    private static func windowAfterRain(
+        _ slots: [HourlySlot],
+        all: [HourlySlot],
+        stop: Int,
+        now: Date,
+        timeZone: TimeZone,
+        _ thresholds: PetWeatherThresholds
+    ) -> WalkWindow? {
+        guard let start = slots.indices.first(where: { i in
+            slots[i].epochSeconds.map { $0 + 3600 > stop } == true && isWalkable(slots[i], thresholds)
+        }) else { return nil }
+        let slot = slots[start]
+        let from = max(slot.epochSeconds ?? stop, stop)
+        return WalkWindow(
+            startLabel: from == stop ? WeatherFormatting.clockTime(stop, timeZone: timeZone) : slot.timeLabel,
+            endLabel: all.indices.dropFirst(start + 1).first { !isWalkable(all[$0], thresholds) }.map { all[$0].timeLabel },
+            isTomorrow: isOnALaterDay(epoch: from, than: now, in: timeZone)
+        )
+    }
+
+    /// For a walk now: when the good spell ends and why, if that's within a few hours. Otherwise air
+    /// that's not quite bad, or sunset coming up. (Rain the 15-minute forecast has starting sooner is
+    /// `advice`'s, as it also decides when it's good again.)
     private static func outlook(
         _ slots: [HourlySlot],
         check: WalkCheck,
         sunsetEpoch: Int?,
         now: Date,
-        timeZone: TimeZone,
-        rainStart: NextRain?,
         _ thresholds: PetWeatherThresholds
     ) -> WalkOutlook? {
         let nowEpoch = Int(now.timeIntervalSince1970)
         let end = slots.dropFirst().first(where: { !isWalkable($0, thresholds) })
-        if case let .starting(start, snow) = rainStart,
-           start > nowEpoch, start < (end?.epochSeconds ?? .max), start <= nowEpoch + outlookSeconds {
-            return .until(time: WeatherFormatting.epochTime(start, timeZone: timeZone), change: snow ? .snow : .rain)
-        }
         if let end,
            let epoch = end.epochSeconds, epoch <= nowEpoch + outlookSeconds,
            let change = change(WalkConditions.check(end, thresholds: thresholds)) {
@@ -350,6 +408,10 @@ enum WalkAdvisor {
     /// Compared as calendar days in the city's own time zone, not the device's.
     private static func isOnALaterDay(_ slot: HourlySlot, than now: Date, in timeZone: TimeZone) -> Bool {
         guard let epoch = slot.epochSeconds else { return false }
+        return isOnALaterDay(epoch: epoch, than: now, in: timeZone)
+    }
+
+    private static func isOnALaterDay(epoch: Int, than now: Date, in timeZone: TimeZone) -> Bool {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         return !calendar.isDate(Date(timeIntervalSince1970: TimeInterval(epoch)), inSameDayAs: now)
@@ -368,6 +430,45 @@ enum WalkAdvisor {
     /// already rules an hour out, so the suggested hour is a cooler one.
     static func isWalkable(_ slot: HourlySlot, _ thresholds: PetWeatherThresholds) -> Bool {
         WalkConditions.isWalkable(slot, thresholds)
+    }
+}
+
+extension CurrentWeather {
+    /// The reading with the hour under way's hurricane force wind (`WalkAdvisor.hurricaneUnderWay`)
+    /// when the reading has less: the walk card counts that wind as now, so the Wind tile and the hero
+    /// show it too, rather than a breeze beside "Stay inside, away from the windows.". Its direction
+    /// comes with it, in the reading's units; gusts stay the reading's. Same as Android's
+    /// `withHurricaneNow`.
+    func withHurricaneNow(_ forecast: [DayForecast], at now: Date) -> CurrentWeather {
+        guard let slot = WalkAdvisor.hurricaneUnderWay(forecast.flatMap(\.hourlySlots).upcoming(from: now), now: now),
+              TodayDetails.windForce(speed: windSpeed, units: units) < WalkConditions.hurricaneForce else { return self }
+        let speed = switch (slot.units, units) {
+        case (.imperial, .metric): slot.windSpeed * TodayDetails.metersPerSecondPerMph
+        case (.metric, .imperial): slot.windSpeed / TodayDetails.metersPerSecondPerMph
+        default: slot.windSpeed
+        }
+        return CurrentWeather(
+            cityName: cityName,
+            conditionMain: conditionMain,
+            description: description,
+            iconCode: iconCode,
+            temperature: temperature,
+            feelsLike: feelsLike,
+            tempMin: tempMin,
+            tempMax: tempMax,
+            humidityPercent: humidityPercent,
+            pressureHpa: pressureHpa,
+            windSpeed: speed,
+            windDeg: slot.windDeg,
+            windGust: windGust,
+            visibilityMeters: visibilityMeters,
+            cloudPercent: cloudPercent,
+            units: units,
+            sunriseEpoch: sunriseEpoch,
+            sunsetEpoch: sunsetEpoch,
+            timezoneOffsetSeconds: timezoneOffsetSeconds,
+            observedAtEpoch: observedAtEpoch
+        )
     }
 }
 

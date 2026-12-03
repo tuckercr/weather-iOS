@@ -200,6 +200,29 @@ final class WeatherScreenTests: XCTestCase {
         XCTAssertTrue(state?.tiles.groundWet ?? false)
     }
 
+    func testTheHourUnderWaysHurricaneForceWindShowsOnTheWindTile() {
+        // A calm reading under an hour forecast at hurricane force: the walk card says Danger now, so
+        // the reading shown takes that hour's wind and direction too.
+        let slots = (0 ..< 24).map { h in
+            HourlySlot(
+                timeLabel: "\(h)", iconCode: "01d", description: "clear", temperature: 18, feelsLike: 18,
+                windSpeed: h == 12 ? 35 : 2, windDeg: h == 12 ? 220 : 0, humidity: 60, pressure: 1010, units: .metric,
+                localHour: h, epochSeconds: dayStart + h * hour
+            )
+        }
+        let state = weatherState(make(current: .success(reading(observedAt: noon)), forecast: .success([day(slots: slots)])))
+        XCTAssertEqual(state?.weather.windSpeed, 35)
+        XCTAssertEqual(state?.weather.windDeg, 220)
+        XCTAssertEqual(state?.walkAdvice?.rating, .danger)
+        // The hour after has a breeze again: the reading's own wind shows.
+        let after = weatherState(make(
+            current: .success(reading(observedAt: noon + hour)),
+            forecast: .success([day(slots: slots)]),
+            now: Date(timeIntervalSince1970: TimeInterval(noon + hour))
+        ))
+        XCTAssertEqual(after?.weather.windSpeed, 3)
+    }
+
     func testHurricaneForceWindLaterTodayLeavesTheWalkCaptionsOut() {
         // A fair noon, with hurricane force wind at 9 PM or none, over three days so each of the fair
         // captions comes up.

@@ -122,7 +122,10 @@ and scheme keep the original Cats&Dogs name on purpose. The bundle ID is `com.fa
      the shower ("Rain for the next 2 hours"), and the hero shows it too (its mood, caption, icon
      and words: "light rain"); dry in it leaves the hour under way's rain chance out, so "Rain
      starting around 3:15 PM" doesn't rule out a walk before it, and a walk now is good until then
-     ("Good until 3:15 PM, then rain."). A storm hour keeps its chance, and the reading's own rain
+     ("Good until 3:15 PM, then rain."), and good again from when the 15-minute forecast has it
+     stopping, through the walkable hours after ("Good again 3:45 to 6 PM."; nothing when it doesn't
+     stop within its 2 hours). Times on the hour read "3 PM", as the hours do, here and on the
+     next-rain line and the rain alert. A storm hour keeps its chance, and the reading's own rain
      always counts. The paw is tinted by the rating, and a caption gives the reason when it's more than a wait: the
      pavement now ("Paw check: about 55° now. Too hot for paws."), heat or cold, the air by its
      pollutant ("Smoky air. Potty breaks only.", "High ozone", "Dusty air"), a gale ("Gale force
@@ -130,7 +133,9 @@ and scheme keep the original Cats&Dogs name on purpose. The bundle ID is `com.fa
      Europe's "Poor" and worse; the band is `walk_bad_air_band` in Remote Config) are never
      suggested. At hurricane force (in the reading, or in the hour under way's forecast, since the
      reading can lag a storm) the card becomes a "Danger" warning ("Hurricane force winds. Stay
-     inside, away from the windows."), shown even without a dog. Hurricane force wind forecast in
+     inside, away from the windows."), shown even without a dog. The Wind tile then shows the
+     forecast's wind and direction too, rather than a breeze from the reading beside it. Hurricane
+     force wind forecast in
      the next 6 hours, or later in the city's day (as the morning briefing warns of it), sustained
      and from the hourly forecast, is a warning about later, not a verdict on now: the card becomes the same red "Danger" warning, "Hurricane force winds from 6 PM. Get
      everyone inside before then.", while the rating, the hero and its caption still describe the
@@ -582,11 +587,11 @@ Shared with Android (the same cases on both platforms):
 - `CitySearchTests`: what was typed (names, text after a comma, ZIP codes, postcodes), filtering, merging and county labels, and SEARCH.md's worked examples (Paris, Nas, Springfield, Portland, Birmingham, Sydney, London) against live Open-Meteo rows in `LiveSearchFixtures`; the provider, the 100 rows asked for with a comma, and falling back to OpenWeather (Android's will follow with its search)
 - `NotificationWorkerLogicTests`: background fetch, skipping data fetched in the last 30 minutes, permission and retry behaviour
 - `FewerOpenMeteoCallsTests`: air quality's fields per scale (both when the time zone isn't known), reuse within 3 hours on the same scale while it covers the next 24 hours, and the background refresh leaving a city alone while its reading and forecast are both under 30 minutes old
-- `NotificationPlannerTests`: briefing times and text (with rain falling at 8:30 by the 15-minute forecast), walk-time nudges and their warnings as the walk card's, rain alerts (lead, quiet hours, once per shower, "Walk now" only when the walk card would), the switches (`walk_card_enabled` too)
+- `NotificationPlannerTests`: briefing times and text (with rain falling at 8:30 by the 15-minute forecast), walk-time nudges and their warnings as the walk card's, rain alerts (lead, quiet hours, once per shower, "Walk now" only when the walk card would, "9 AM" on the hour), the switches (`walk_card_enabled` too)
 - `OpenMeteoForecastTests`: hour filtering, city time zones (including half-hour zones and DST), WMO codes, UV, pavement heat
 - `RadarTests`: RainViewer timeline parsing, tile URLs, load-once and retry, refreshing a stale timeline while the old one stays on screen, the coverage layer and "No radar here"
 - `PetMoodTests`, `WalkAdvisorTests` (both in `PetTests.swift`): mood mapping, night captions by the city's local hour, partly cloudy and fog captions, cold fog and a foggy night keeping their own, fog never a mood, and no nap caption before noon, walk ratings including walking hours, daylight, raining now and pavement heat, Remote Config thresholds, today vs tomorrow in the city's time zone, the 24-hour cap, dropping past hours
-- `WalkCheckTests`: the walk verdict's levels for wind (near gale to hurricane force), air (by `walk_bad_air_band`), pavement, heat, cold, storms, rain and the dark; the order of reasons; pollutant names; the walk card's captions and danger rating; hurricane (the rest of the day) and storm (6 hours) warnings about later, hurricane force wind in the hour under way; the 15-minute forecast's rain now and "Good until 12:45 PM, then rain."; the hero's reason captions and leaving out walk captions (the dark by day, hurricane force wind later); the Air Quality tile following the walk rules
+- `WalkCheckTests`: the walk verdict's levels for wind (near gale to hurricane force), air (by `walk_bad_air_band`), pavement, heat, cold, storms, rain and the dark; the order of reasons; pollutant names; the walk card's captions and danger rating; hurricane (the rest of the day) and storm (6 hours) warnings about later, hurricane force wind in the hour under way; the 15-minute forecast's rain now, "Good until 12:45 PM, then rain." and "Good again" from when it stops; the hour under way's hurricane force wind on the reading; the hero's reason captions and leaving out walk captions (the dark by day, hurricane force wind later); the Air Quality tile following the walk rules
 - `ReviewPromptTests`: the ratings prompt's rule (days installed by the calendar, never on install day, active days, moments, interruptions and notification visits, once per version, the cooldown and the limit), its Remote Config validation, which weather screens are a happy moment, and the view model's delay, day counting and visits
 - `HeroSmokeTests`: when the hero is smoky: haze for smoke at potty breaks only, ash at the worst band, not for a caveat, dust or ozone, smoke found behind a worse reason, and OpenWeather's Smoke and Ash
 - `ScrollEdgeFadeTests`: which edges of the hourly strip fade at the start, partway, at the end, bouncing past either end and when every hour fits
@@ -609,7 +614,7 @@ iOS only:
 
 - `WeatherBackgroundRefresherTests`: background refresh caching, skipping fresh cities, notification rescheduling and retry timing
 - `PreferencesStoreTests`: per-city cache round trip, eviction when a city is removed, older cache format
-- `WeatherFormattingTests`: sunrise and sunset in the city's time zone, UV categories, calm wind, visibility in miles or km and "Clear", temperatures with and without the unit
+- `WeatherFormattingTests`: sunrise and sunset in the city's time zone, clock times on the hour as "3 PM", UV categories, calm wind, visibility in miles or km and "Clear", temperatures with and without the unit
 - `RemoteConfigRepositoryTests`: defaults, the refresh-interval floor, radar-speed, foreground-refresh and Rain outlook limits
 
 View-model tests run against real repositories with scripted API fakes, and a `PreferencesStore` backed

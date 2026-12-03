@@ -452,7 +452,8 @@ enum NotificationPlanner {
         cityCalendar.timeZone = weather.timeZone
         guard rainAlertHours.contains(cityCalendar.component(.hour, from: fire)) else { return nil }
         if let last = lastRainAlert, abs(start - last.rainStart) < rainAlertRepeat, last.fireDate <= now { return nil }
-        let time = WeatherFormatting.epochTime(start, timeZone: weather.timeZone)
+        // On the hour "3 PM", as on the walk card and the hourly strip.
+        let time = WeatherFormatting.clockTime(start, timeZone: weather.timeZone)
         let city = weather.cityName
         let walkNow = hasDog && walkCardEnabled && walkFitsBeforeRain(
             WalkAdvisor.advice(for: weather, forecast: forecast, at: fire, thresholds: thresholds, hasDog: true)?.now
