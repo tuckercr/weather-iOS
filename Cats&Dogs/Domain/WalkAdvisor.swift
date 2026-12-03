@@ -181,22 +181,31 @@ enum WalkAdvisor {
            start < (spellEnd.flatMap { all[$0].epochSeconds } ?? .max) {
             rainCut = (start, snow)
         }
-        let nextWindow: WalkWindow? = if rainCut != nil {
-            // Good again once the 15-minute forecast has the rain stopping, from the first walkable
-            // hour on: "Good again 2:45 to 5 PM". Nothing when it doesn't stop within its 2 hours.
-            rainEnd.flatMap { stop in
-                windowAfterRain(slots, all: all, stop: stop, now: now, timeZone: timeZone, thresholds)
+        // A spell of walkable hours from slots[start], to the first hour after it that isn't walkable.
+        func hourlyWindow(_ start: Int) -> WalkWindow {
+            WalkWindow(
+                startLabel: slots[start].timeLabel,
+                endLabel: all.indices.dropFirst(start + 1).first { !isWalkable(all[$0], thresholds) }.map { all[$0].timeLabel },
+                isTomorrow: isOnALaterDay(slots[start], than: now, in: timeZone)
+            )
+        }
+        let nextWindow: WalkWindow? = if let rainCut {
+            if let rainEnd {
+                // Good again once the 15-minute forecast has the rain stopping, from the first
+                // walkable hour on: "Good again 2:45 to 5 PM".
+                windowAfterRain(slots, all: all, stop: rainEnd, now: now, timeZone: timeZone, thresholds)
+            } else {
+                // It doesn't stop within the 15-minute forecast's 2 hours: the hourly forecast's next
+                // walkable hour after them ("Good again 7 to 9 PM"), so the two can't disagree.
+                slots.indices.first { index in
+                    (slots[index].epochSeconds ?? .min) >= rainCut.epoch + NextRain.lookaheadSeconds
+                        && isWalkable(slots[index], thresholds)
+                }.map(hourlyWindow)
             }
         } else {
             spellEnd.flatMap { end in
                 slots.indices.dropFirst(end + 1).first { isWalkable(slots[$0], thresholds) }
-            }.map { start in
-                WalkWindow(
-                    startLabel: slots[start].timeLabel,
-                    endLabel: all.indices.dropFirst(start + 1).first { !isWalkable(all[$0], thresholds) }.map { all[$0].timeLabel },
-                    isTomorrow: isOnALaterDay(slots[start], than: now, in: timeZone)
-                )
-            }
+            }.map(hourlyWindow)
         }
         let outlook: WalkOutlook? = if let rainCut {
             .until(time: WeatherFormatting.clockTime(rainCut.epoch, timeZone: timeZone), change: rainCut.snow ? .snow : .rain)

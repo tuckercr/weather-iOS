@@ -11,6 +11,9 @@ enum NextRain: Equatable {
     private static let quarterHourSeconds = 15 * 60
     /// 2 hours ahead, in 15-minute steps.
     private static let quartersAhead = 8
+    /// How far the 15-minute forecast is read ahead: 2 hours. Same as Android's
+    /// `NEXT_RAIN_LOOKAHEAD_SECONDS`.
+    static let lookaheadSeconds = quartersAhead * quarterHourSeconds
     /// Fewer than this many quarters left (a forecast cached for hours) says too little to go on.
     private static let minQuarters = 4
     /// 0.1 mm in 15 minutes (0.4 mm an hour): drizzle you'd notice. Less is noise.

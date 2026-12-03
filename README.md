@@ -123,8 +123,9 @@ and scheme keep the original Cats&Dogs name on purpose. The bundle ID is `com.fa
      and words: "light rain"); dry in it leaves the hour under way's rain chance out, so "Rain
      starting around 3:15 PM" doesn't rule out a walk before it, and a walk now is good until then
      ("Good until 3:15 PM, then rain."), and good again from when the 15-minute forecast has it
-     stopping, through the walkable hours after ("Good again 3:45 to 6 PM."; nothing when it doesn't
-     stop within its 2 hours). Times on the hour read "3 PM", as the hours do, here and on the
+     stopping, through the walkable hours after ("Good again 3:45 to 6 PM."). When it doesn't stop
+     within its 2 hours, "Good again" is the hourly forecast's next walkable hour after them, so the
+     two forecasts can't disagree ("Good again 7 to 9 PM."). Times on the hour read "3 PM", as the hours do, here and on the
      next-rain line and the rain alert. A storm hour keeps its chance, and the reading's own rain
      always counts. The paw is tinted by the rating, and a caption gives the reason when it's more than a wait: the
      pavement now ("Paw check: about 55° now. Too hot for paws."), heat or cold, the air by its

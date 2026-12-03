@@ -771,11 +771,17 @@ final class WalkCheckTests: XCTestCase {
         // When the hour the rain stops in isn't walkable, it's good again from the next walkable hour.
         let wetHour = walk(oneWet: true) { (3 ... 4).contains($0) }
         XCTAssertEqual(wetHour?.nextWindow, WalkWindow(startLabel: "2 PM", endLabel: "3 PM", isTomorrow: false))
-        // Rain from 1 o'clock reads "1 PM", as the hours do, and with no end to it in the 15-minute
-        // forecast there's no "Good again".
+        // Rain from 1 o'clock reads "1 PM", as the hours do. With no end to it in the 15-minute
+        // forecast (to 3 PM), "Good again" is the hourly forecast's next walkable hour after that:
+        // not 2 PM, which the 15-minute forecast has wet, and not the wet 3 PM.
         let settled = walk { $0 >= 4 }
         XCTAssertEqual(settled?.outlook, .until(time: "1 PM", change: .rain))
-        XCTAssertNil(settled?.nextWindow)
+        XCTAssertEqual(settled?.nextWindow, WalkWindow(startLabel: "4 PM", endLabel: nil, isTomorrow: false))
+        // And none when the hourly forecast has no walkable hour after it either.
+        var wetDay = forecast(quarters: quarters { $0 >= 4 })
+        wetDay[0].hourlySlots[3].precipitationChance = 80
+        wetDay[0].hourlySlots[4].precipitationChance = 80
+        XCTAssertNil(walkNow(wetDay)?.nextWindow)
     }
 
     /// A reading of `wind` in `units`, otherwise as `reading()`.
