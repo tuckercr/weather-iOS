@@ -73,8 +73,11 @@ and scheme keep the original Cats&Dogs name on purpose. The bundle ID is `com.fa
      anything greyer the grey-day ones. "Nap weather, says Misty." only shows from noon in the
      city, so before noon the day's pick comes from the rest of the list. The caption
      follows the walk verdict (see **One walk verdict** below): when now isn't the time for a walk,
-     captions that suggest one ("Perfect walkies weather! Off we go.") are left out, and when the
-     reason is one the scene can't show it speaks to that instead, in place of a seasonal theme's
+     captions that suggest one ("Perfect walkies weather! Off we go.", "Warm out. Shady walks and
+     plenty of water.") are left out. That includes daylight outside the walking hours, when the
+     card says there are no more walkies today, and hurricane force wind due later, which the card
+     leads with; the dark itself doesn't count at night, so the night's "one last stroll?" stays.
+     When the reason is one the scene can't show it speaks to that instead, in place of a seasonal theme's
      caption too: bad air by its pollutant ("Smoky air today. Quick potty breaks, then back on the
      sofa."), hot pavement, or a gale and worse. The moon shows
      its real phase, lit from the other side in the southern hemisphere. Fog, mist and haze aren't
@@ -113,19 +116,27 @@ and scheme keep the original Cats&Dogs name on purpose. The bundle ID is `com.fa
      strip shows it, so an hour shown as 30% counts and one shown as 60% is "rain", not "maybe
      rain"), at a comfortable
      feels-like temperature, between 7 AM and 8 PM, in daylight and with pavement under 40 °C
-     (104 °F), and when it is raining now, now never counts, whatever the hourly forecast says. The
-     paw is tinted by the rating, and a caption gives the reason when it's more than a wait: the
+     (104 °F), and when it is raining now, now never counts, whatever the hourly forecast says.
+     Where there's a 15-minute forecast (Open-Meteo cities), it has the last word on rain now, as
+     the next-rain line does: rain falling in it counts as raining now even when the reading lags
+     the shower ("Rain for the next 2 hours"), and the hero shows it too (its mood, caption, icon
+     and words: "light rain"); dry in it leaves the hour under way's rain chance out, so "Rain
+     starting around 3:15 PM" doesn't rule out a walk before it, and a walk now is good until then
+     ("Good until 3:15 PM, then rain."). A storm hour keeps its chance, and the reading's own rain
+     always counts. The paw is tinted by the rating, and a caption gives the reason when it's more than a wait: the
      pavement now ("Paw check: about 55° now. Too hot for paws."), heat or cold, the air by its
      pollutant ("Smoky air. Potty breaks only.", "High ozone", "Dusty air"), a gale ("Gale force
      winds. Potty breaks only.") or thunderstorms. Hours with unhealthy air (US AQI above 150, or
      Europe's "Poor" and worse; the band is `walk_bad_air_band` in Remote Config) are never
-     suggested. At hurricane force the card becomes a "Danger" warning ("Hurricane force winds. Stay
+     suggested. At hurricane force (in the reading, or in the hour under way's forecast, since the
+     reading can lag a storm) the card becomes a "Danger" warning ("Hurricane force winds. Stay
      inside, away from the windows."), shown even without a dog. Hurricane force wind forecast in
-     the next 6 hours (sustained, from the hourly forecast) is a warning about later, not a verdict
-     on now: the card becomes the same red "Danger" warning, "Hurricane force winds from 6 PM. Get
+     the next 6 hours, or later in the city's day (as the morning briefing warns of it), sustained
+     and from the hourly forecast, is a warning about later, not a verdict on now: the card becomes the same red "Danger" warning, "Hurricane force winds from 6 PM. Get
      everyone inside before then.", while the rating, the hero and its caption still describe the
      hour under way. Likely thunderstorms (60% and up) in the next 6 hours add "Storms from 4 PM."
-     to the caption ("Too hot for paws. Storms from 4 PM."), unless it's storming now or the
+     (the morning briefing names storms for the whole day, being the day's summary, while the card
+     keeps to the next 6 hours about now) to the caption ("Too hot for paws. Storms from 4 PM."), unless it's storming now or the
      outlook already says "Good until 4 PM, then storms."
      The best time is shown as its spell of good hours, up to the first hour that isn't good ("11 AM
      to 1 PM", "5 to 8 PM", "Tomorrow 7 to 10 AM"; "Around 8 AM" when the forecast ends first), and
@@ -178,7 +189,8 @@ and scheme keep the original Cats&Dogs name on purpose. The bundle ID is `com.fa
      so the two can disagree (a cloud at 70%); the chart makes the outlook plain. Every chance in the
      card, and every rule below that weighs one, is the chance as the strip shows it (to the nearest
      10%, 0% under 10%), so a 55% hour is a 60% bar and a 15% hour meets the 20%. The headline is the
-     next-rain line when there is one, otherwise "Rain likely around 5 PM" (50% or more) or "A
+     next-rain line when there is one, otherwise "Rain likely around 5 PM" (60% or more, where the
+     walk card's "then rain" starts too) or "A
      chance of rain around 5 PM" ("now" when the first hour is the highest). Then "Drying out after
      9 PM." after the last hour at 20% or more, or "The chance stays up past 12 AM." when that is
      the last hour charted, and the forecast amount over the chart's hours: "About 2.5 mm in all."
@@ -376,20 +388,28 @@ otherwise the first in the list (not whichever tab was last viewed), each kind w
 in Settings:
 
 - **Morning briefing** at 8:30 AM (on): "52° and partly cloudy in Knoxville / High 70°, low 45°, 60%
-  chance of rain. Sunny's picked 1 PM for a walk." (the walk sentence only with a dog at home).
-  Likely storms later that day add "Storms from 4 PM." before the walk sentence. Hurricane force
+  chance of rain. Sunny's picked 1 PM for a walk." (the walk sentence only with a dog at home, and
+  not while `walk_card_enabled` hides the walk card). Rain the 15-minute forecast has falling at
+  8:30, when it reaches that far (a plan made in the two hours before), is in the title and picture
+  ("48° and light rain in Knoxville") and in the walk, as on the screen. Likely storms later that day add "Storms from 4 PM." before the walk sentence. Hurricane force
   wind that day replaces the walk sentence, and is added without a dog: "Hurricane force winds.
   Stay inside, away from the windows." for the hour under way at 8:30, otherwise "Hurricane force
   winds from 2 PM. Get everyone inside before then."
 - **Walk time** (only with a dog): at the first good walk hour today and tomorrow. When that hour has
-  already started at 8:30 the briefing says "now's a great time" instead, unless the briefing is off.
+  already started at 8:30 the briefing says "now's a great time" instead, unless the briefing is off
+  or has no walk sentence (`walk_card_enabled` off), when the nudge goes at 8:30.
   "Time for a walk / 52° and partly cloudy in Knoxville. Sunny's waiting by the door." Bad air from
-  then on adds "Smoky air today, so a short one." Hurricane force wind, or else likely storms, in an
-  hour starting up to 3 hours after the walk hour (the same day) adds "Hurricane force winds from
-  2 PM, so be back by then." or "Storms from 2 PM, so be back by then." in its place: one extra
-  sentence at most.
+  then on adds "Smoky air today, so a short one." The walk card's own warning at the walk time adds
+  "Hurricane force winds from 2 PM, so be back by then." in its place (hurricane force wind in the
+  next 6 hours or later that day), or else likely storms in the next 6 hours "Storms from 2 PM, so
+  be back by then.", so the nudge never says less than the card: one extra sentence at most.
 - **Rain alerts** (off): up to an hour before rain or snow starts, from the 15-minute forecast,
-  between 7 AM and 9 PM city time, once per shower. Switched off for everyone in the first release
+  between 7 AM and 9 PM city time, once per shower. With a dog it says "Walk now or wait it out."
+  only when nothing but the rain rules a walk out by the walk card's rules (not in the dark, heat,
+  hot pavement, bad air, wind or storms) and the walk card is on (`walk_card_enabled`), and
+  otherwise "Misty's staying in.", as without a dog. Android judges that when the alert goes off;
+  iOS plans the alert ahead, so it judges the walk card as it will read when the alert goes off,
+  from the cached reading and forecast. Switched off for everyone in the first release
   (`rain_notifications_enabled`), since they depend on a background refresh landing in the two
   hours before the rain.
 
@@ -562,11 +582,11 @@ Shared with Android (the same cases on both platforms):
 - `CitySearchTests`: what was typed (names, text after a comma, ZIP codes, postcodes), filtering, merging and county labels, and SEARCH.md's worked examples (Paris, Nas, Springfield, Portland, Birmingham, Sydney, London) against live Open-Meteo rows in `LiveSearchFixtures`; the provider, the 100 rows asked for with a comma, and falling back to OpenWeather (Android's will follow with its search)
 - `NotificationWorkerLogicTests`: background fetch, skipping data fetched in the last 30 minutes, permission and retry behaviour
 - `FewerOpenMeteoCallsTests`: air quality's fields per scale (both when the time zone isn't known), reuse within 3 hours on the same scale while it covers the next 24 hours, and the background refresh leaving a city alone while its reading and forecast are both under 30 minutes old
-- `NotificationPlannerTests`: briefing times and text, walk-time nudges, rain alerts (lead, quiet hours, once per shower), the switches
+- `NotificationPlannerTests`: briefing times and text (with rain falling at 8:30 by the 15-minute forecast), walk-time nudges and their warnings as the walk card's, rain alerts (lead, quiet hours, once per shower, "Walk now" only when the walk card would), the switches (`walk_card_enabled` too)
 - `OpenMeteoForecastTests`: hour filtering, city time zones (including half-hour zones and DST), WMO codes, UV, pavement heat
 - `RadarTests`: RainViewer timeline parsing, tile URLs, load-once and retry, refreshing a stale timeline while the old one stays on screen, the coverage layer and "No radar here"
 - `PetMoodTests`, `WalkAdvisorTests` (both in `PetTests.swift`): mood mapping, night captions by the city's local hour, partly cloudy and fog captions, cold fog and a foggy night keeping their own, fog never a mood, and no nap caption before noon, walk ratings including walking hours, daylight, raining now and pavement heat, Remote Config thresholds, today vs tomorrow in the city's time zone, the 24-hour cap, dropping past hours
-- `WalkCheckTests`: the walk verdict's levels for wind (near gale to hurricane force), air (by `walk_bad_air_band`), pavement, heat, cold, storms, rain and the dark; the order of reasons; pollutant names; the walk card's captions and danger rating; hurricane and storm warnings about later; the hero's reason captions and leaving out walk captions; the Air Quality tile following the walk rules
+- `WalkCheckTests`: the walk verdict's levels for wind (near gale to hurricane force), air (by `walk_bad_air_band`), pavement, heat, cold, storms, rain and the dark; the order of reasons; pollutant names; the walk card's captions and danger rating; hurricane (the rest of the day) and storm (6 hours) warnings about later, hurricane force wind in the hour under way; the 15-minute forecast's rain now and "Good until 12:45 PM, then rain."; the hero's reason captions and leaving out walk captions (the dark by day, hurricane force wind later); the Air Quality tile following the walk rules
 - `ReviewPromptTests`: the ratings prompt's rule (days installed by the calendar, never on install day, active days, moments, interruptions and notification visits, once per version, the cooldown and the limit), its Remote Config validation, which weather screens are a happy moment, and the view model's delay, day counting and visits
 - `HeroSmokeTests`: when the hero is smoky: haze for smoke at potty breaks only, ash at the worst band, not for a caveat, dust or ozone, smoke found behind a worse reason, and OpenWeather's Smoke and Ash
 - `ScrollEdgeFadeTests`: which edges of the hourly strip fade at the start, partway, at the end, bouncing past either end and when every hour fits

@@ -50,6 +50,7 @@ protocol NotificationRemoteConfig {
     var dailyWeatherNotificationsEnabled: Bool { get }
     var walkTimeNotificationsEnabled: Bool { get }
     var rainNotificationsEnabled: Bool { get }
+    var walkCardEnabled: Bool { get }
     var petWeatherThresholds: PetWeatherThresholds { get }
 }
 
@@ -278,7 +279,8 @@ extension NotificationSettings {
             hasDog: preferences.showWalkCard,
             briefingRemotelyEnabled: remoteConfig.dailyWeatherNotificationsEnabled,
             walkTimeRemotelyEnabled: remoteConfig.walkTimeNotificationsEnabled,
-            rainRemotelyEnabled: remoteConfig.rainNotificationsEnabled
+            rainRemotelyEnabled: remoteConfig.rainNotificationsEnabled,
+            walkCardRemotelyEnabled: remoteConfig.walkCardEnabled
         )
     }
 }

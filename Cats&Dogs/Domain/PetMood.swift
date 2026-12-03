@@ -90,7 +90,7 @@ enum PetMood: CaseIterable {
         ]
         case .sunny: [
             String(localized: "Sunglasses on. It's a warm one today.", comment: "Hero caption in the pets' voice. Sunny is the dog, Misty the cat."),
-            String(localized: "Warm out. Shady walks and plenty of water.", comment: "Hero caption in the pets' voice. Sunny is the dog, Misty the cat."),
+            Self.shadyWalks,
             String(localized: "Misty has claimed the sunniest windowsill.", comment: "Hero caption in the pets' voice. Sunny is the dog, Misty the cat."),
         ]
         case .cloudy: [
@@ -204,15 +204,16 @@ enum PetMood: CaseIterable {
     }
 
     /// Today's caption, chosen by the city's own date and (at night) hour, not the device's. When
-    /// `walk` says now isn't the time for a walk (for anything but the dark, which the night
-    /// captions allow for), the captions that suggest one are left out, and if that leaves none,
-    /// the captions without a dog stand in. Before noon in the city, the afternoon-only captions
-    /// are left out too, so the pick can change at noon.
+    /// `walk` says now isn't the time for a walk (`rulesOutWalkNow`), or `warning` is hurricane force
+    /// wind later, which the walk card leads with, the captions that suggest one are left out, and if
+    /// that leaves none, the captions without a dog stand in. Before noon in the city, the
+    /// afternoon-only captions are left out too, so the pick can change at noon.
     func caption(
         on date: Date = Date(),
         timeZone: TimeZone = .current,
         hasDog: Bool = true,
         walk: WalkCheck? = nil,
+        warning: WalkWarning? = nil,
         partlyCloudy: Bool = false,
         foggy: Bool = false
     ) -> String {
@@ -224,11 +225,20 @@ enum PetMood: CaseIterable {
             hour < 12 ? list.filter { !Self.afternoonOnly.contains($0) } : list
         }
         var options = forTheHour(captions(nightPart: nightPart, hasDog: hasDog, partlyCloudy: partlyCloudy, foggy: foggy))
-        if let walk, walk.factors.contains(where: { $0.reason != .dark && $0.level >= .wait }) {
+        let hurricaneLater = if case .hurricane = warning { true } else { false }
+        if walk.map({ Self.rulesOutWalkNow($0, night: self == .night) }) == true || hurricaneLater {
             let quiet = options.filter { !Self.walkSuggestions.contains($0) }
             options = quiet.isEmpty ? noDogCaptions(nightPart: nightPart, partlyCloudy: partlyCloudy, foggy: foggy).map(forTheHour) ?? options : quiet
         }
         return Self.pick(options, on: date, calendar)
+    }
+
+    /// Anything at a wait or worse. At `night` the dark doesn't count: the night's own captions ("Time
+    /// for one last stroll?") are about the dark. By day it does, since outside the walking hours the
+    /// walk card says there are no more walkies today, or gives the morning's time. Same as Android's
+    /// `rulesOutWalkNow`.
+    static func rulesOutWalkNow(_ walk: WalkCheck, night: Bool) -> Bool {
+        walk.factors.contains { $0.level >= .wait && !(night && $0.reason == .dark) }
     }
 
     /// Whether the cloudy mood's captions should be the partly cloudy ones: the sky as Misty's View
@@ -254,9 +264,10 @@ enum PetMood: CaseIterable {
     private static let sunnyIsReady = String(localized: "Sun in, sun out. Sunny is ready either way.", comment: "Hero caption in the pets' voice. Sunny is the dog, Misty the cat. It suggests a walk now.")
     private static let noseKnowsTheWay = String(localized: "Misty's kind of weather. Sunny's nose knows the way.", comment: "Hero caption in the pets' voice. Sunny is the dog, Misty the cat. It suggests a walk now.")
     private static let stayingClose = String(localized: "Foggy out. Sunny's staying close on the lead.", comment: "Hero caption in the pets' voice. Sunny is the dog, Misty the cat. It suggests a walk now.")
+    private static let shadyWalks = String(localized: "Warm out. Shady walks and plenty of water.", comment: "Hero caption in the pets' voice. Sunny is the dog, Misty the cat.")
     static let walkSuggestions: Set<String> = [
         perfectWalkies, stillKeenForAWalk, stillTimeForAStroll, oneLastStroll, oneMoreLap,
-        goodSniffingWeather, sunnyIsReady, noseKnowsTheWay, stayingClose,
+        goodSniffingWeather, sunnyIsReady, noseKnowsTheWay, stayingClose, shadyWalks,
     ]
 
     /// The captions that only fit the afternoon, which `caption` leaves out before noon in the city.
@@ -267,9 +278,11 @@ enum PetMood: CaseIterable {
     private static let oneSunnySpot = String(localized: "Misty has found the one sunny spot on the floor.", comment: "Hero caption in the pets' voice. Sunny is the dog, Misty the cat.")
 
     /// The hero's caption: the walk's reason when it's one the scene can't show, then a seasonal
-    /// theme's caption on its day, otherwise the weather's, leaving out walks when now isn't the time.
+    /// theme's caption on its day, otherwise the weather's, leaving out walks when now isn't the time
+    /// or `warning` is hurricane force wind later.
     static func heroCaption(
         walk: WalkCheck?,
+        warning: WalkWarning? = nil,
         hasDog: Bool,
         themeCaption: String?,
         mood: PetMood,
@@ -280,7 +293,7 @@ enum PetMood: CaseIterable {
     ) -> String {
         walk.flatMap { walkCaption($0, hasDog: hasDog, on: date, timeZone: timeZone) }
             ?? themeCaption
-            ?? mood.caption(on: date, timeZone: timeZone, hasDog: hasDog, walk: walk, partlyCloudy: partlyCloudy, foggy: foggy)
+            ?? mood.caption(on: date, timeZone: timeZone, hasDog: hasDog, walk: walk, warning: warning, partlyCloudy: partlyCloudy, foggy: foggy)
     }
 
     /// When `walk` rules out more than a wait for a reason the scene can't show (the air, the
