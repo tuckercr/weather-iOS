@@ -186,9 +186,11 @@ final class PreferencesStore {
         if let saved = defaults.object(forKey: installedAtKey) as? Double {
             return Date(timeIntervalSince1970: saved)
         }
-        let installed = Self.documentsCreationDate() ?? fallback
-        defaults.set(installed.timeIntervalSince1970, forKey: installedAtKey)
-        return installed
+        // Returned as saved: a Date's seconds since 1970 and back can differ by a fraction of a
+        // microsecond, and the first answer must match every later one.
+        let saved = (Self.documentsCreationDate() ?? fallback).timeIntervalSince1970
+        defaults.set(saved, forKey: installedAtKey)
+        return Date(timeIntervalSince1970: saved)
     }
 
     private static func documentsCreationDate() -> Date? {

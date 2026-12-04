@@ -266,7 +266,7 @@ enum NotificationPlanner {
         if today.contains(where: { ($0.date ?? date) <= date && WalkConditions.isHurricaneForce($0) }) {
             return (title, body + " " + String(localized: "Hurricane force winds. Stay inside, away from the windows.", comment: "Morning briefing notification: hurricane force wind now"))
         }
-        if let hurricane = later.first(where: WalkConditions.isHurricaneForce) {
+        if let hurricane = later.first(where: { WalkConditions.isHurricaneForce($0) }) {
             return (title, body + " " + String(localized: "Hurricane force winds from \(hurricane.timeLabel). Get everyone inside before then.", comment: "Morning briefing notification: hurricane force wind later today. The argument is a time of day."))
         }
         if let storms = later.first(where: { WalkConditions.hasLikelyStorms($0, thresholds) }) {
