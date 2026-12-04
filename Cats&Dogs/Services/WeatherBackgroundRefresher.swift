@@ -82,7 +82,7 @@ final class WeatherBackgroundRefresher {
             getSavedLocations: { locations },
             refreshWeather: { [repository] in await repository.refreshWeather(for: $0) },
             refreshForecast: { [repository] in await repository.refreshForecast(for: $0) },
-            hasFreshData: { [repository] in await repository.hasFreshData(for: $0) },
+            hasFreshData: { [repository] in repository.hasFreshData(for: $0) },
             hasNotificationPermission: { authorized },
             onRefreshed: { refreshed = true }
         )
