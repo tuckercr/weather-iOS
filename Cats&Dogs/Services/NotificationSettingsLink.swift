@@ -54,12 +54,14 @@ final class NotificationSettingsLink: NSObject, UNUserNotificationCenterDelegate
 
     #if DEBUG
     /// Debug builds only: show them with the app open too, for the samples. Release builds keep
-    /// the system default, which doesn't.
+    /// the system default, which doesn't. Like `didReceive`, it hands the answer back on the main
+    /// thread rather than using the `async` form.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        DispatchQueue.main.async { completionHandler([.banner, .list, .sound]) }
     }
     #endif
 }

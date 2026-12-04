@@ -56,7 +56,7 @@ enum NextRain: Equatable {
 
     /// Whether rain or snow is falling now by the 15-minute forecast (`quarterNow`), or nil without one.
     static func rainingNow(_ forecast: [DayForecast], at now: Date) -> Bool? {
-        quarterNow(forecast, at: now).map(isWet)
+        quarterNow(forecast, at: now).map { isWet($0) }
     }
 
     /// Up to 2.5 mm an hour is light rain, up to 7.6 moderate, as in the WMO codes' words.
