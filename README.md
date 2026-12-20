@@ -103,8 +103,9 @@ and scheme keep the original Cats&Dogs name on purpose. The bundle ID is `com.fa
      The night caption only shows in the evening (dark, from noon on in the city): before sunrise
      on the day it's dark, but the caption is the day's. A costume only replaces what it covers
      (Misty's hat, anything on her head; Sunny's bandana, his scarf), so Sunny keeps his sunglasses
-     beside a witch, and in the rain the hat is shorter, under the umbrella. The list is
-     `SeasonalThemes.json`, which Remote Config's `seasonal_themes` can replace; a decoration this
+     beside a witch, and in the rain the hat is shorter, under the umbrella. The list is the shared
+     rules' built-in one (`SeasonalThemes.BUILT_IN_JSON`), which Remote Config's `seasonal_themes`
+     can replace; a decoration this
      version can't draw is skipped, keeping the rest of the theme. Debug builds can force a theme on any date with the launch argument
      `-seasonalTheme thanksgiving` (or `halloween`).
    - **Best Walk Time**: "Now is a great time" or the next good hours ("11 AM to 1 PM"). The card
@@ -174,7 +175,8 @@ and scheme keep the original Cats&Dogs name on purpose. The bundle ID is `com.fa
    - **Next rain**: one line under the top card, only when rain or snow is due in the next 2 hours:
      "Rain starting around 3:15 PM", "Rain stopping around 4:30 PM" or "Rain for the next 2 hours",
      from Open-Meteo's 15-minute forecast (0.1 mm in 15 minutes counts; it stops after 30 dry
-     minutes). Rules in `Utilities/NextRain.swift`. While the Rain outlook card shows, the line
+     minutes). Rules in the shared `NextRain.kt`, words in `Utilities/NextRain.swift`. While the
+     Rain outlook card shows, the line
      becomes its headline instead.
    - **Hourly**: the next 24 hours, with the rain chance under a smaller icon in the icon's own
      space. Every hour is the same height, so the card never changes height with the rain and
@@ -189,7 +191,7 @@ and scheme keep the original Cats&Dogs name on purpose. The bundle ID is `com.fa
      arrow up or down, and a thin line. The times are Open-Meteo's daily sunrise and sunset, so the
      evening's strip has tomorrow's sunrise; a day without one (polar day or night) has no marker.
      Cities on the OpenWeatherMap fallback only have today's, from the current reading. VoiceOver
-     reads "Sunset, 6:50 PM". Rules in `Utilities/SunEvents.swift`.
+     reads "Sunset, 6:50 PM". Rules in the shared `SunEvents.kt`.
    - **Rain outlook**: under the hourly strip (on landscape phones and iPad too), a bar chart of the
      chance of rain for each of the next 10 hours from the hour in progress, shown only when one of
      them reaches 20%. The hourly icon is Open-Meteo's best single model and the chance its ensemble,
@@ -204,8 +206,8 @@ and scheme keep the original Cats&Dogs name on purpose. The bundle ID is `com.fa
      (from 0.5 mm, whole numbers from 10) or "About 0.25 inches in all." (from 0.01 in). A dashed
      line marks 50%. Tapping a bar shows "5 PM · 70% · 2.5 mm" above it, and VoiceOver reads each
      bar the same way. Cities without coordinates chart OpenWeatherMap's 3-hourly slots, with no
-     amounts. The card, its hours and the 20% are set in Remote Config. Rules in
-     `Utilities/RainOutlook.swift`.
+     amounts. The card, its hours and the 20% are set in Remote Config. Rules in the shared
+     `RainOutlook.kt`, words in `Utilities/RainOutlook.swift`.
    - **Weather icons** are bundled with the app (vector assets drawn in the pets' style, with the
      pets' navy outline so they read on light and dark cards). Night icons show the moon's phase for
      that hour.
@@ -255,7 +257,7 @@ and scheme keep the original Cats&Dogs name on purpose. The bundle ID is `com.fa
      city the line is about the night instead: poor visibility keeps "Misty can't see past the
      garden", moderate visibility or mist, haze, fog, smoke or dust is "The streetlights look
      fuzzy", and otherwise the cloud cover decides ("Misty can see the stars", "Misty can spot a
-     few stars", "No stars for Misty tonight"). Rules in `TodayDetails.mistyNightLine`.
+     few stars", "No stars for Misty tonight"). Rules in the shared `mistyNightLine`.
    - The small tiles sit in pairs; when there's an odd one out (Air quality, with Paw check showing)
      it takes the full width.
    - **Radar**: RainViewer's recent radar frames animated over an OpenStreetMap base map, with the
@@ -493,6 +495,7 @@ xcrun simctl location CatsDogs-Tests set 36.21,-83.29
 
 | Layer | Choice |
 |---|---|
+| Rules | Shared with Android: [tuckercr/sunny-misty-shared](https://github.com/tuckercr/sunny-misty-shared), Kotlin Multiplatform, as the `SunnyMistyRules` XCFramework (Swift package) |
 | UI | SwiftUI, `NavigationStack` |
 | State | `@Observable` view models on the main actor |
 | Networking | `URLSession` + `Codable` behind `OpenWeatherAPI`, `OpenMeteoAPI` and `GeocodingAPI` protocols, plus an injectable RainViewer fetch (all faked in tests) |
@@ -509,15 +512,36 @@ xcrun simctl location CatsDogs-Tests set 36.21,-83.29
 Cats&Dogs/
   Config/      API key loading
   Data/        Repositories, PreferencesStore, Remote Config
-  Domain/      Units and unit override
+  Domain/      The shared rules' Swift side: SharedRules+Bridging.swift, and the walk, mood, theme,
+               threshold and review prompt types the views read; units and unit override
   Models/      Weather and radar models, SavedLocation, CitySuggestion, LoadingState
   Services/    API clients, DTOs, forecast aggregation, notifications, background refresh, analytics,
                Firebase setup
   Resources/   Fonts
-  Utilities/   Formatting, error messages, brand fonts and colours
+  Utilities/   Formatting, error messages, brand fonts and colours; the words for the shared rules'
+               results (today's tiles, the rain outlook, next rain, stale readings, air quality)
   ViewModels/
   Views/       Screens; Pets/ holds the pet scene, moods, walk advice and their thresholds
 ```
+
+### Shared rules
+
+The rules that decide what the app says (walk advice and checks, Paw Check, the pets' moods and
+outfits, seasonal themes, stale readings, next rain and the rain outlook, today's tiles, air quality
+bands, today and its high and low, the review prompt) are written once in Kotlin Multiplatform and
+shared with the Android app: [tuckercr/sunny-misty-shared](https://github.com/tuckercr/sunny-misty-shared),
+whose DECISIONS.md lists where the two apps' rules differed and what the shared version does. They
+return values, never text: the app keeps its wording in its String Catalog.
+
+- `Domain/SharedRules+Bridging.swift` converts the app's models (which stay the cache's Codable
+  format) to the shared ones: epoch seconds as `Int64`, each city's UTC offset in seconds. The
+  shared results come back as the app's Swift types (`WalkAdvice`, `WalkCheck`, `PetMood`,
+  `SeasonalTheme` and the tiles' enums, which mirror the shared enums case for case), with clock
+  times (`TimeLabel`) written as the hour labels read.
+- The project links the package from a checkout next to this one (`../../StudioProjects/sunny-misty-shared`),
+  whose `Package.swift` points at the XCFramework Gradle builds. After a change there, rebuild it:
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./gradlew :rules:assembleSunnyMistyRulesReleaseXCFramework`.
+  A release of the shared module publishes the XCFramework, and the app then takes it by version.
 
 ## Accessibility
 
@@ -574,8 +598,10 @@ The iOS and Android apps have the same features. Where the platforms differ:
 
 ## Tests
 
-Unit tests live in the `Cats&DogsTests` target (XCTest): 238 tests in 24 classes. Run them in Xcode
-with **⌘U**, or from the Test navigator.
+Unit tests live in the `Cats&DogsTests` target (XCTest): 607 tests in 50 classes. Run them in Xcode
+with **⌘U**, or from the Test navigator. The rules shared with Android are tested in the shared
+module (232 tests, run on the JVM and the iOS simulator); the tests here cover the app's side: its
+words, view models, notification planner, parsing and the adapter.
 
 Shared with Android (the same cases on both platforms):
 
@@ -592,10 +618,9 @@ Shared with Android (the same cases on both platforms):
 - `NotificationPlannerTests`: briefing times and text (with rain falling at 8:30 by the 15-minute forecast), walk-time nudges and their warnings as the walk card's, rain alerts (lead, quiet hours, once per shower, "Walk now" only when the walk card would, "9 AM" on the hour), the switches (`walk_card_enabled` too)
 - `OpenMeteoForecastTests`: hour filtering, city time zones (including half-hour zones and DST), WMO codes, UV, pavement heat
 - `RadarTests`: RainViewer timeline parsing, tile URLs, load-once and retry, refreshing a stale timeline while the old one stays on screen, the coverage layer and "No radar here"
-- `PetMoodTests`, `WalkAdvisorTests` (both in `PetTests.swift`): mood mapping, night captions by the city's local hour, partly cloudy and fog captions, cold fog and a foggy night keeping their own, fog never a mood, and no nap caption before noon, walk ratings including walking hours, daylight, raining now and pavement heat, Remote Config thresholds, today vs tomorrow in the city's time zone, the 24-hour cap, dropping past hours
-- `WalkCheckTests`: the walk verdict's levels for wind (near gale to hurricane force), air (by `walk_bad_air_band`), pavement, heat, cold, storms, rain and the dark; the order of reasons; pollutant names; the walk card's captions and danger rating; hurricane (the rest of the day) and storm (6 hours) warnings about later, hurricane force wind in the hour under way; the 15-minute forecast's rain now, "Good until 12:45 PM, then rain." and "Good again" from when it stops; the hour under way's hurricane force wind on the reading; the hero's reason captions and leaving out walk captions (the dark by day, hurricane force wind later); the Air Quality tile following the walk rules
-- `ReviewPromptTests`: the ratings prompt's rule (days installed by the calendar, never on install day, active days, moments, interruptions and notification visits, once per version, the cooldown and the limit), its Remote Config validation, which weather screens are a happy moment, and the view model's delay, day counting and visits
-- `HeroSmokeTests`: when the hero is smoky: haze for smoke at potty breaks only, ash at the worst band, not for a caveat, dust or ozone, smoke found behind a worse reason, and OpenWeather's Smoke and Ash
+- `PetMoodTests`, `WalkCardOutlookTests` (both in `PetTests.swift`): night captions by the city's local hour, partly cloudy and fog captions, cold fog and a foggy night keeping their own, and no nap caption before noon; the walk card's outlook lines
+- `WalkCheckTests`: pollutant names; the walk card's titles, headlines and captions (danger, windows, storms ahead); the 15-minute forecast's rain now on the reading in the app's words, "Good until 12:45 PM, then rain." and "Good again" from when it stops; the hour under way's hurricane force wind on the reading; the hero's reason captions and leaving out walk captions (the dark by day, hurricane force wind later); the Air Quality tile following the walk rules
+- `ReviewPromptTests`: the ratings prompt's Remote Config validation, which weather screens are a happy moment, and the view model's delay, day counting and visits
 - `ScrollEdgeFadeTests`: which edges of the hourly strip fade at the start, partway, at the end, bouncing past either end and when every hour fits
 - `MoonPhaseTests`: the phase from the date, checked against published phases
 - `WeatherIconViewTests`: icon for each condition by day and night, moon phases, southern-hemisphere mirroring, every asset present
@@ -608,12 +633,12 @@ Shared with Android (the same cases on both platforms):
 - `SettingsViewModelTests`: unit override persistence, clear cache, permission requests, usage-sharing opt-out, the walk card setting
 - `WelcomeViewModelTests`: onboarding flags, including installs that predate the notification step, and the onboarding-complete event
 - `AnalyticsRepositoryTests`: the three analytics gates, every event's parameters, the user properties and pushing the opt-out into the SDK
-- `PetWeatherThresholdsTests`: walk and pet threshold ranges and pair checks
-- `RainOutlookTests`: when the card shows, the headline and detail wording, metric and imperial amounts, the bars' labels, the chance read as the strip shows it
-- `SeasonalThemeTests`: the built-in themes and their dates (Halloween, Thanksgiving as the fourth Thursday), the city's own date, reading Remote Config's list (unknown themes and decorations skipped, bad JSON rejected), and which costumes and props the pets wear for a theme, the weather and the dark
+- `RainOutlookTests`: the headline and detail wording, metric and imperial amounts, the bars' labels
+- `SeasonalThemeTests`: the built-in themes as the app reads them, the tiles' colour, and a theme's caption by the city's clock
 
 iOS only:
 
+- `SharedRulesBridgingTests`: the adapter to the shared rules: mirrored enums in the shared order, readings, thresholds and walk advice round trips, slots found by identity, clock times in the city's time
 - `WeatherBackgroundRefresherTests`: background refresh caching, skipping fresh cities, notification rescheduling and retry timing
 - `PreferencesStoreTests`: per-city cache round trip, eviction when a city is removed, older cache format
 - `WeatherFormattingTests`: sunrise and sunset in the city's time zone, clock times on the hour as "3 PM", UV categories, calm wind, visibility in miles or km and "Clear", temperatures with and without the unit
