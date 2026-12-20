@@ -1,4 +1,5 @@
 import Foundation
+@preconcurrency import SunnyMistyRules
 
 /// Which Today tiles show, from Remote Config. UV starts off.
 struct TodayTileSwitches: Equatable {
@@ -158,7 +159,7 @@ enum TodayDetails {
     /// `pavementOK` is pavement that's fine while the air itself is too hot or too cold for the pets,
     /// so the tile doesn't call it "Safe for paws" beside a walk card saying the opposite. It's still
     /// green: the walk card's caption ("Too cold for a long walk.") puts the problem in the air.
-    enum PavementBand: Equatable {
+    enum PavementBand: Equatable, SharedEnumMirror {
         case dangerous, tooHot, warm, safe, pavementOK, freezing, icy
 
         var line: String {
@@ -175,18 +176,12 @@ enum TodayDetails {
 
         /// Which of the Paw Check tile's five paws this is, 0 (icy) to 4 (dangerous). Icy and below
         /// freezing share the first, safe and fine underfoot the second.
-        var pawScaleStep: Int {
-            switch self {
-            case .freezing, .icy: 0
-            case .safe, .pavementOK: 1
-            case .warm: 2
-            case .tooHot: 3
-            case .dangerous: 4
-            }
-        }
+        var pawScaleStep: Int { Int(shared.pawScaleStep) }
+
+        var shared: Shared.PavementBand { Shared.PavementBand.entries[ordinal] }
     }
 
-    /// Below freezing it's only `.icy` after rain or snow (`groundWet`); dry, it's just cold.
+    /// The shared `pavementBand`: below freezing it's only `.icy` after rain or snow (`groundWet`).
     /// `feelsLikeC` is the air's feels-like temperature, compared with the pets' hot and cold limits.
     static func pavementBand(
         pavementC: Double,
@@ -194,12 +189,12 @@ enum TodayDetails {
         feelsLikeC: Double,
         thresholds: PetWeatherThresholds
     ) -> PavementBand {
-        if pavementC >= thresholds.dangerousPavementC { return .dangerous }
-        if pavementC >= thresholds.hotPavementC { return .tooHot }
-        if pavementC >= thresholds.warmPavementC { return .warm }
-        if pavementC < thresholds.icyPavementC { return groundWet ? .icy : .freezing }
-        if feelsLikeC >= thresholds.petHotC || feelsLikeC <= thresholds.petColdC { return .pavementOK }
-        return .safe
+        PavementBand(ordinal: TodayDetailsKt.pavementBand(
+            pavementC: pavementC,
+            groundWet: groundWet,
+            feelsLikeC: feelsLikeC,
+            thresholds: thresholds.shared
+        ).ordinal)
     }
 
     /// The Feels Like tile's band, from the Remote Config limits behind the pets' moods and the walk
@@ -367,14 +362,11 @@ enum TodayDetails {
         String(localized: "Near gale", comment: "Beaufort wind force name on the Wind tile"), String(localized: "Gale", comment: "Beaufort wind force name on the Wind tile"), String(localized: "Strong gale", comment: "Beaufort wind force name on the Wind tile"), String(localized: "Storm", comment: "Beaufort wind force name on the Wind tile"), String(localized: "Violent storm", comment: "Beaufort wind force name on the Wind tile"), String(localized: "Hurricane force", comment: "Beaufort wind force name on the Wind tile"),
     ]
 
-    /// The WMO upper bounds of each force, in m/s.
-    private static let beaufortUpperBounds = [0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7]
-    static let metersPerSecondPerMph = 0.44704
+    static let metersPerSecondPerMph = TodayDetailsKt.METERS_PER_SECOND_PER_MPH
 
-    /// 0 (calm) to 12 (hurricane force).
+    /// 0 (calm) to 12 (hurricane force): the shared `windForce`.
     static func windForce(speed: Double, units: WeatherUnits) -> Int {
-        let metersPerSecond = units == .imperial ? speed * metersPerSecondPerMph : speed
-        return beaufortUpperBounds.firstIndex { metersPerSecond < $0 } ?? beaufortUpperBounds.count
+        Int(TodayDetailsKt.windForce(speed: speed, units: units.shared).ordinal)
     }
 
     /// Where the day is between sunrise and sunset, for the Daylight tile's arc.
