@@ -1,8 +1,8 @@
 import XCTest
 @testable import Cats_Dogs
 
-/// The ratings prompt: the rule, its Remote Config values, what the weather screen counts as a
-/// happy moment, and the view model's timing. Same cases as Android's `ReviewPromptTest`.
+/// The ratings prompt: its Remote Config values, what the weather screen counts as a happy moment,
+/// and the view model's timing. The rule itself is tested in the shared module.
 @MainActor
 final class ReviewPromptTests: XCTestCase {
     private var calendar: Calendar = {
@@ -24,106 +24,6 @@ final class ReviewPromptTests: XCTestCase {
 
     private func date(days: Double, hours: Int = 12) -> Date {
         Date(timeIntervalSince1970: TimeInterval(dayStart + hours * hour) + days * day)
-    }
-
-    private func shouldAsk(
-        moment: ReviewPromptMoment = .greatWalk,
-        history: ReviewPromptHistory = ReviewPromptHistory(activeDays: 5),
-        settings: ReviewPromptSettings? = nil,
-        now: Date? = nil,
-        version: String = "1.1",
-        visit: ReviewPromptVisit = ReviewPromptVisit()
-    ) -> Bool {
-        ReviewPromptPolicy.shouldAsk(
-            moment: moment,
-            history: history,
-            settings: settings ?? on,
-            installedAt: installed,
-            now: now ?? date(days: 7),
-            version: version,
-            visit: visit,
-            calendar: calendar
-        )
-    }
-
-    // MARK: - The rule
-
-    func testAsksSomeoneWhoKeepsComingBackAtAHappyMoment() {
-        XCTAssertTrue(shouldAsk())
-        XCTAssertTrue(shouldAsk(moment: .pleasantWeather))
-    }
-
-    func testOffByDefaultAndWhenSwitchedOff() {
-        XCTAssertFalse(ReviewPromptSettings.standard.enabled)
-        XCTAssertFalse(shouldAsk(settings: .standard))
-    }
-
-    func testWaitsForTheDaysInstalledByTheCalendar() {
-        // Installed at 10 AM on the 1st: the 7th day after starts at midnight on the 8th.
-        XCTAssertFalse(shouldAsk(now: date(days: 6, hours: 23)))
-        XCTAssertTrue(shouldAsk(now: date(days: 7, hours: 0)))
-    }
-
-    func testNeverOnTheDayOfInstallEvenWithNoWait() {
-        var settings = on
-        settings.minDaysInstalled = 0
-        XCTAssertFalse(shouldAsk(settings: settings, now: date(days: 0, hours: 23)))
-        XCTAssertTrue(shouldAsk(settings: settings, now: date(days: 1, hours: 0)))
-    }
-
-    func testWaitsForTheActiveDays() {
-        XCTAssertFalse(shouldAsk(history: ReviewPromptHistory(activeDays: 4)))
-        XCTAssertTrue(shouldAsk(history: ReviewPromptHistory(activeDays: 5)))
-    }
-
-    func testOnlyTheMomentsSwitchedOn() {
-        var settings = on
-        settings.moments = [.pleasantWeather]
-        XCTAssertFalse(shouldAsk(moment: .greatWalk, settings: settings))
-        XCTAssertTrue(shouldAsk(moment: .pleasantWeather, settings: settings))
-        settings.moments = []
-        XCTAssertFalse(shouldAsk(moment: .pleasantWeather, settings: settings))
-    }
-
-    func testNotAfterAnInterruptionOrFromANotification() {
-        XCTAssertFalse(shouldAsk(visit: ReviewPromptVisit(interrupted: true)))
-        XCTAssertFalse(shouldAsk(visit: ReviewPromptVisit(fromNotification: true)))
-        var settings = on
-        settings.onNotificationOpen = true
-        XCTAssertTrue(shouldAsk(settings: settings, visit: ReviewPromptVisit(fromNotification: true)))
-    }
-
-    func testOncePerVersion() {
-        let askedInThisVersion = ReviewPromptHistory(activeDays: 50, requests: 1, lastRequestAt: date(days: -300), lastRequestVersion: "1.1")
-        XCTAssertFalse(shouldAsk(history: askedInThisVersion, now: date(days: 7)))
-        XCTAssertTrue(shouldAsk(history: askedInThisVersion, version: "1.2"))
-        var settings = on
-        settings.oncePerVersion = false
-        XCTAssertTrue(shouldAsk(history: askedInThisVersion, settings: settings))
-    }
-
-    func testTheCooldownBetweenAsks() {
-        let asked = ReviewPromptHistory(activeDays: 50, requests: 1, lastRequestAt: date(days: 7), lastRequestVersion: "1.0")
-        XCTAssertFalse(shouldAsk(history: asked, now: date(days: 126)))
-        XCTAssertTrue(shouldAsk(history: asked, now: date(days: 127)))
-    }
-
-    func testTheLimitOnAsksInAll() {
-        let three = ReviewPromptHistory(activeDays: 50, requests: 3, lastRequestAt: date(days: -400), lastRequestVersion: "1.0")
-        XCTAssertFalse(shouldAsk(history: three))
-        var settings = on
-        settings.maxRequests = 0
-        XCTAssertTrue(shouldAsk(history: three, settings: settings))
-    }
-
-    func testCountsEachCalendarDayOnce() {
-        var history = ReviewPromptHistory()
-        history = ReviewPromptPolicy.recordingActiveDay(history, now: date(days: 0, hours: 8), calendar: calendar)
-        history = ReviewPromptPolicy.recordingActiveDay(history, now: date(days: 0, hours: 23), calendar: calendar)
-        history = ReviewPromptPolicy.recordingActiveDay(history, now: date(days: 1, hours: 0), calendar: calendar)
-        history = ReviewPromptPolicy.recordingActiveDay(history, now: date(days: 4), calendar: calendar)
-        XCTAssertEqual(history.activeDays, 3)
-        XCTAssertEqual(history.lastActiveDay, date(days: 4, hours: 0))
     }
 
     // MARK: - Remote Config values
