@@ -22,6 +22,14 @@ final class SharedRulesBridgingTests: XCTestCase {
         XCTAssertEqual(names(TodayDetails.PavementBand.allCases), shared(Shared.PavementBand.entries.map(\.name)))
         XCTAssertEqual(names(HeroSmoke.allCases), shared(Shared.HeroSmoke.entries.map(\.name)))
         XCTAssertEqual(names(AirQuality.Pollutant.allCases), shared(SunnyMistyRules.AirQuality.Pollutant.entries.map(\.name)))
+        XCTAssertEqual(names(PetMood.allCases), shared(Shared.PetMood.entries.map(\.name)))
+        XCTAssertEqual(names(SceneDecoration.allCases), shared(Shared.SceneDecoration.entries.map(\.name)))
+        // The accessories are named for their pet in the shared rules.
+        XCTAssertEqual(PetAccessory.allCases, [.umbrella, .sunglasses, .dogScarf, .catScarf, .witchHat, .bandana])
+        XCTAssertEqual(
+            SunnyMistyRules.PetAccessory.entries.map(\.name),
+            ["UMBRELLA", "SUNNY_SUNGLASSES", "SUNNY_SCARF", "MISTY_SCARF", "MISTY_WITCH_HAT", "SUNNY_BANDANA"]
+        )
     }
 
     func testAReadingRoundTrips() {

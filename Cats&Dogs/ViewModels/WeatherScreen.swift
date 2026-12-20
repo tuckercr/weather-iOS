@@ -248,16 +248,13 @@ struct WeatherScreenState {
         self.smoke = smoke
         showsWalkCard = walkAdvice?.showsCard(hasDog: hasDog, cardEnabled: config.walkCardEnabled) ?? false
         walkCard = showsWalkCard ? walkAdvice.map(WalkCardContent.init) : nil
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        // The theme's night caption is for the evening of its day: dark in the small hours, before
-        // sunrise, is still the day's start ("Too many doorbells" at 3 AM was wrong).
-        let eveningNow = darkNow && calendar.component(.hour, from: now) >= 12
         heroCaption = PetMood.heroCaption(
             walk: walkAdvice?.now,
             warning: walkAdvice?.warning,
             hasDog: hasDog,
-            themeCaption: seasonalTheme?.caption(night: eveningNow, on: now, calendar: calendar),
+            // The theme's night caption is for the evening of its day: dark in the small hours, before
+            // sunrise, is still the day's start ("Too many doorbells" at 3 AM was wrong).
+            themeCaption: seasonalTheme?.caption(dark: darkNow, at: now, timeZone: timeZone),
             mood: mood,
             partlyCloudy: PetMood.isPartlyCloudy(weather, showingForecast: showingForecast),
             foggy: foggy,
