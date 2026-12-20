@@ -29,16 +29,6 @@ final class WalkCheckTests: XCTestCase {
 
     // MARK: - Words
 
-    func testShownRainChance() {
-        XCTAssertEqual(WeatherFormatting.shownRainChance(5), 0)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(9), 0)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(24), 20)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(25), 30)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(54), 50)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(55), 60)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(100), 100)
-    }
-
     func testAirNames() {
         XCTAssertEqual(WalkReason.airName(.fineParticles), "Smoky air")
         XCTAssertEqual(WalkReason.airName(.coarseParticles), "Dusty air")

@@ -12,43 +12,6 @@ final class NextRainTests: XCTestCase {
         }
     }
 
-    func testDryForTheNext2HoursSaysNothing() {
-        XCTAssertNil(NextRain.from(quarters([0, 0, 0, 0, 0, 0, 0, 0]), now: startDate))
-    }
-
-    func testTracesUnder0Point1MmDontCount() {
-        XCTAssertNil(NextRain.from(quarters([0, 0.05, 0, 0, 0, 0, 0, 0]), now: startDate))
-    }
-
-    func testDryNowAndWetLaterIsWhenItStarts() {
-        XCTAssertEqual(
-            NextRain.from(quarters([0, 0, 0, 0.4, 1, 0.2, 0, 0]), now: startDate),
-            .starting(epochSeconds: start + 3 * 900, snow: false)
-        )
-    }
-
-    func testRainBeyond2HoursIsntMentioned() {
-        XCTAssertNil(NextRain.from(quarters([0, 0, 0, 0, 0, 0, 0, 0, 1]), now: startDate))
-    }
-
-    func testWetNowStopsAtTheFirst30DryMinutesNotAShortGap() {
-        XCTAssertEqual(
-            NextRain.from(quarters([0.5, 0.5, 0, 0.3, 0, 0, 0, 0]), now: startDate),
-            .stopping(epochSeconds: start + 4 * 900, snow: false)
-        )
-    }
-
-    func testWetNowAndDryOnlyAtTheLastQuarterStillStops() {
-        XCTAssertEqual(
-            NextRain.from(quarters([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0]), now: startDate),
-            .stopping(epochSeconds: start + 7 * 900, snow: false)
-        )
-    }
-
-    func testWetThroughoutKeepsOn() {
-        XCTAssertEqual(NextRain.from(quarters([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]), now: startDate), .continuing(snow: false))
-    }
-
     func testSnowIsNamedAsSnow() {
         let next = NextRain.from(quarters([0, 0.4, 0.4, 0.4, 0, 0, 0, 0], snow: true), now: startDate)
         XCTAssertEqual(next, .starting(epochSeconds: start + 900, snow: true))
@@ -63,18 +26,6 @@ final class NextRainTests: XCTestCase {
         XCTAssertEqual(NextRain.stopping(epochSeconds: start + 3600, snow: true).line(timeZone: utc), "Snow stopping around 1 AM")
         let quarterPast = NextRain.starting(epochSeconds: start + 900, snow: false).line(timeZone: utc)
         XCTAssertEqual(quarterPast.replacingOccurrences(of: "\u{202F}", with: " "), "Rain starting around 12:15 AM")
-    }
-
-    func testItReadsFromTheQuarterInProgress() {
-        // 20 minutes in: the first quarter is over, so the rain in the second is "now".
-        XCTAssertEqual(
-            NextRain.from(quarters([0, 0.5, 0.5, 0, 0, 0, 0, 0]), now: startDate.addingTimeInterval(20 * 60)),
-            .stopping(epochSeconds: start + 3 * 900, snow: false)
-        )
-    }
-
-    func testAForecastWithUnderAnHourLeftSaysNothing() {
-        XCTAssertNil(NextRain.from(quarters([0, 0, 0.4]), now: startDate))
     }
 
     func testFifteenMinuteAmountsBecomeQuartersStarting15MinutesBeforeTheirTime() {

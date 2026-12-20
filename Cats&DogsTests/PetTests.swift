@@ -185,91 +185,12 @@ final class PetMoodTests: XCTestCase {
 }
 
 @MainActor
-final class WalkAdvisorTests: XCTestCase {
-
-    /// 2026-10-13 12:00 in New York (UTC-4), as a UTC epoch.
-    private let noonInNewYork = 1_791_907_200
-
-    // MARK: - Dropping past slots
-
-    func testPastSlotsAreDroppedAndTheOneInProgressIsKept() {
-        let slots = (0 ..< 5).map { slot("\($0)", 18, rain: 0, hour: 12, epoch: noonInNewYork + ($0 - 2) * 3600) }
-
-        let upcoming = slots.upcoming(from: Date(timeIntervalSince1970: TimeInterval(noonInNewYork + 1800)))
-
-        XCTAssertEqual(upcoming.map(\.timeLabel), ["2", "3", "4"])
-    }
-
-    func testThreeHourlySlotsKeepTheBlockInProgress() {
-        let slots = (0 ..< 4).map { slot("\($0)", 18, rain: 0, hour: 12, epoch: noonInNewYork + $0 * 3 * 3600) }
-
-        let upcoming = slots.upcoming(from: Date(timeIntervalSince1970: TimeInterval(noonInNewYork + 4 * 3600)))
-
-        XCTAssertEqual(upcoming.map(\.timeLabel), ["1", "2", "3"])
-    }
-
-    func testAForecastThatHasNotStartedYetIsKeptWhole() {
-        let slots = (0 ..< 3).map { slot("\($0)", 18, rain: 0, hour: 12, epoch: noonInNewYork + $0 * 3600) }
-
-        XCTAssertEqual(slots.upcoming(from: Date(timeIntervalSince1970: TimeInterval(noonInNewYork - 600))), slots)
-    }
-
-    func testSlotsWithoutTimestampsAreKept() {
-        let slots = [slot("3 PM", 18, rain: 0), slot("6 PM", 18, rain: 0)]
-
-        XCTAssertEqual(slots.upcoming(from: Date()), slots)
-    }
-
-    // MARK: After a walk now
-
+final class WalkCardOutlookTests: XCTestCase {
     func testTheCardSaysWhatComesNext() {
         XCTAssertEqual(WalkCardContent.outlookLine(.until(time: "5 PM", change: .storms)), "Good until 5 PM, then storms.")
         XCTAssertEqual(WalkCardContent.outlookLine(.until(time: "5 PM", change: .maybeRain)), "Good until 5 PM, then maybe rain.")
         XCTAssertEqual(WalkCardContent.outlookLine(.darkIn(hours: 0)), "Getting dark soon.")
         XCTAssertEqual(WalkCardContent.outlookLine(.darkIn(hours: 1)), "Gets dark in about an hour.")
         XCTAssertEqual(WalkCardContent.outlookLine(.darkIn(hours: 3)), "Gets dark in about 3 hours.")
-    }
-
-    private func slot(
-        _ label: String,
-        _ temp: Double,
-        rain: Int,
-        units: WeatherUnits = .metric,
-        pavement: Double? = nil,
-        hour: Int? = nil,
-        epoch: Int? = nil,
-        icon: String = "01d",
-        feelsLike: Double? = nil,
-        airBand: Int? = nil,
-        wind: Double = 1
-    ) -> HourlySlot {
-        var slot = HourlySlot(
-            timeLabel: label,
-            iconCode: icon,
-            description: "clear",
-            temperature: temp,
-            feelsLike: feelsLike ?? temp,
-            windSpeed: wind,
-            windDeg: 0,
-            humidity: 50,
-            pressure: 1013,
-            units: units,
-            precipitationChance: rain,
-            pavementTemperature: pavement,
-            localHour: hour ?? Self.hourOf(label),
-            epochSeconds: epoch
-        )
-        // The lowest US index in the band.
-        slot.airQuality = airBand.map {
-            AirQuality(index: Int(AirQuality.Scale.us.bandEdges[$0]) + ($0 == 0 ? 0 : 1), scale: .us, mainPollutant: nil)
-        }
-        return slot
-    }
-
-    /// Test-only: reads the hour from a "3 PM"-style label.
-    private static func hourOf(_ label: String) -> Int? {
-        let parts = label.split(separator: " ")
-        guard parts.count == 2, let h = Int(parts[0]) else { return nil }
-        return h % 12 + (parts[1] == "PM" ? 12 : 0)
     }
 }

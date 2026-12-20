@@ -23,6 +23,10 @@ final class SharedRulesBridgingTests: XCTestCase {
         XCTAssertEqual(names(HeroSmoke.allCases), shared(Shared.HeroSmoke.entries.map(\.name)))
         XCTAssertEqual(names(AirQuality.Pollutant.allCases), shared(SunnyMistyRules.AirQuality.Pollutant.entries.map(\.name)))
         XCTAssertEqual(names(PetMood.allCases), shared(Shared.PetMood.entries.map(\.name)))
+        XCTAssertEqual(names(TodayDetails.VisibilityBand.allCases), shared(Shared.VisibilityBand.entries.map(\.name)))
+        XCTAssertEqual(names(TodayDetails.SkyCondition.allCases), shared(Shared.SkyCondition.entries.map(\.name)))
+        XCTAssertEqual(names(TodayDetails.FeelsLikeBand.allCases), shared(Shared.FeelsLikeBand.entries.map(\.name)))
+        XCTAssertEqual(names(TodayDetails.FluffLevel.allCases), shared(Shared.FluffLevel.entries.map(\.name)))
         XCTAssertEqual(names(SceneDecoration.allCases), shared(Shared.SceneDecoration.entries.map(\.name)))
         // The accessories are named for their pet in the shared rules.
         XCTAssertEqual(PetAccessory.allCases, [.umbrella, .sunglasses, .dogScarf, .catScarf, .witchHat, .bandana])

@@ -1,24 +1,21 @@
 import Foundation
+@preconcurrency import SunnyMistyRules
 
 /// An hour's air quality: an index on the scale the city uses (Europe's, or the US one everywhere
-/// else), and the pollutant behind it. Same rules as Android's `AirQuality`. Codable, as it's cached
-/// with the forecast.
+/// else), and the pollutant behind it. Codable, as it's cached with the forecast. The bands, the
+/// scale for a city and the pollutant behind the index are the shared `AirQuality`'s; the words are
+/// the app's.
 struct AirQuality: Codable, Equatable, Sendable {
     enum Scale: String, Codable, Equatable, Sendable {
         case us, european
 
         /// Europe's index for cities on a European clock, the US one everywhere else.
         static func forTimeZone(_ identifier: String?) -> Scale {
-            identifier?.hasPrefix("Europe/") == true ? .european : .us
+            Scale(SunnyMistyRules.AirQuality.Scale.companion.forTimeZone(identifier: identifier))
         }
 
         /// Where each of the six bands starts, and where the last one is drawn to end.
-        var bandEdges: [Double] {
-            switch self {
-            case .us: [0, 50, 100, 150, 200, 300, 500]
-            case .european: [0, 20, 40, 60, 80, 100, 150]
-            }
-        }
+        var bandEdges: [Double] { shared.bandEdges.map(\.doubleValue) }
 
         var bandNames: [String] {
             switch self {
@@ -50,19 +47,12 @@ struct AirQuality: Codable, Equatable, Sendable {
     let mainPollutant: Pollutant?
 
     /// 0 (good) to 5 (the worst band).
-    var band: Int {
-        let edges = scale.bandEdges
-        return (1 ..< edges.count - 1).last { Double(index) > edges[$0] } ?? 0
-    }
+    var band: Int { Int(shared.band) }
 
     var bandName: String { scale.bandNames[band] }
 
     /// Where the index sits along the six equal bands of the tile's bar, 0 to 1.
-    var barPosition: Double {
-        let edges = scale.bandEdges
-        let within = (Double(index) - edges[band]) / (edges[band + 1] - edges[band])
-        return min(max((Double(band) + within) / 6, 0), 1)
-    }
+    var barPosition: Double { shared.barPosition }
 
     var pollutantLine: String? {
         mainPollutant.map { String(localized: "Mostly \($0.name)", comment: "Air Quality tile: the main pollutant") }
@@ -89,50 +79,41 @@ struct AirQuality: Codable, Equatable, Sendable {
         }
     }
 
-    /// Picks the pollutant with the highest sub-index on `scale`. Nil without an index.
+    /// Picks the pollutant with the highest sub-index on `scale`, calling particles that are mostly
+    /// coarse by mass dust. Nil without an index. The shared `AirQuality.from`.
     static func from(_ readings: AirQualityReadings, scale: Scale) -> AirQuality? {
-        let index: Int?
-        let subIndices: [(Pollutant, Int?)]
-        switch scale {
-        case .us:
-            index = readings.usAqi
-            subIndices = [
+        typealias Pollutants = [KotlinPair<SunnyMistyRules.AirQuality.Pollutant, KotlinInt>]
+        let air = SunnyMistyRules.AirQuality.companion.from(
+            scale: scale.shared,
+            pm25: readings.pm25.kotlin,
+            pm10: readings.pm10.kotlin
+        ) { scale in
+            // The first listed wins a tie. Coarse particles come before fine ones: when PM10 is as bad
+            // as PM2.5 the air is dusty, whereas smoke shows up far more in PM2.5.
+            let (index, subIndices): (Int?, [(Pollutant, Int?)]) = switch Scale(scale) {
+            case .us: (readings.usAqi, [
                 (.coarseParticles, readings.usAqiPm10), (.fineParticles, readings.usAqiPm25),
                 (.ozone, readings.usAqiOzone), (.nitrogenDioxide, readings.usAqiNitrogenDioxide),
                 (.sulphurDioxide, readings.usAqiSulphurDioxide), (.carbonMonoxide, readings.usAqiCarbonMonoxide),
-            ]
-        case .european:
-            index = readings.europeanAqi
-            subIndices = [
+            ])
+            case .european: (readings.europeanAqi, [
                 (.coarseParticles, readings.europeanAqiPm10), (.fineParticles, readings.europeanAqiPm25),
                 (.ozone, readings.europeanAqiOzone), (.nitrogenDioxide, readings.europeanAqiNitrogenDioxide),
                 (.sulphurDioxide, readings.europeanAqiSulphurDioxide),
-            ]
+            ])
+            }
+            let pollutants: Pollutants = subIndices.map { KotlinPair(first: $0.0.shared, second: $0.1.kotlinInt) }
+            return KotlinPair(first: index.kotlinInt, second: pollutants as NSArray)
         }
-        guard let index else { return nil }
-        // The first listed wins a tie. Coarse particles come before fine ones: when PM10 is as bad as
-        // PM2.5 the air is dusty, whereas smoke shows up far more in PM2.5.
-        var main: (pollutant: Pollutant, value: Int)?
-        for (pollutant, value) in subIndices {
-            if let value, value > (main?.value ?? .min) { main = (pollutant, value) }
+        return air.map {
+            AirQuality(index: Int($0.index), scale: Scale($0.scale), mainPollutant: $0.mainPollutant.map(Pollutant.init))
         }
-        var pollutant = main?.pollutant
-        if pollutant == .fineParticles, isDusty(pm25: readings.pm25, pm10: readings.pm10) { pollutant = .coarseParticles }
-        return AirQuality(index: index, scale: scale, mainPollutant: pollutant)
     }
 
-    /// Fine particles are under this share of PM10 in dust (Riyadh's dust storm on 11-07 was 0.16),
-    /// against 0.5 to 0.7 in city air and 0.8 or more in smoke.
-    static let dustyFineShare = 0.35
-    /// Below this much PM10 (µg/m³) the mix isn't worth naming as dust.
-    static let dustyPm10 = 50
-
-    /// Particles that are mostly coarse, by mass. A dust storm can push PM2.5's index off the top of
-    /// the scale while PM10's has none at all (Open-Meteo gives no US PM10 index above about 600
-    /// µg/m³), so the indices alone would call it smoke.
-    static func isDusty(pm25: Int?, pm10: Int?) -> Bool {
-        guard let pm25, let pm10, pm10 >= dustyPm10 else { return false }
-        return Double(pm25) < dustyFineShare * Double(pm10)
+    /// Particles that are mostly coarse, by mass (µg/m³): a dust storm can push PM2.5's index off
+    /// the top of the scale while PM10's has none at all. The shared `AirQuality.isDusty`.
+    static func isDusty(pm25: Double?, pm10: Double?) -> Bool {
+        SunnyMistyRules.AirQuality.companion.isDusty(pm25: pm25.kotlin, pm10: pm10.kotlin)
     }
 }
 
@@ -162,11 +143,10 @@ struct AirQualityHourlyResponse: Decodable, Sendable {
         timezone = try container.decodeIfPresent(String.self, forKey: .timezone)
         let hourly = try container.nestedContainer(keyedBy: FieldKey.self, forKey: .hourly)
         let times = try hourly.decode([Int].self, forKey: FieldKey(stringValue: "time"))
-        // Read as numbers and rounded: the indices are whole, the particle masses (µg/m³) aren't.
-        var columns: [AirQualityReadings.Field: [Int?]] = [:]
+        // Read as numbers: the indices are whole, the particle masses (µg/m³) aren't.
+        var columns: [AirQualityReadings.Field: [Double?]] = [:]
         for field in AirQualityReadings.Field.allCases {
-            columns[field] = try hourly.decodeIfPresent([Double?].self, forKey: FieldKey(stringValue: field.rawValue))?
-                .map { $0.map { Int($0.rounded()) } }
+            columns[field] = try hourly.decodeIfPresent([Double?].self, forKey: FieldKey(stringValue: field.rawValue))
         }
         hours = times.indices.map { row in
             (times[row], AirQualityReadings { field in
@@ -229,58 +209,56 @@ struct AirQualityReadings: Equatable, Sendable {
         }
     }
 
-    private let values: [Field: Int]
+    private let values: [Field: Double]
 
-    init(_ value: (Field) -> Int?) {
-        var values: [Field: Int] = [:]
+    init(_ value: (Field) -> Double?) {
+        var values: [Field: Double] = [:]
         for field in Field.allCases { values[field] = value(field) }
         self.values = values
     }
 
     init(_ values: [Field: Int]) {
-        self.values = values
+        self.values = values.mapValues(Double.init)
     }
 
-    var usAqi: Int? { values[.usAqi] }
-    var usAqiPm25: Int? { values[.usAqiPm25] }
-    var usAqiPm10: Int? { values[.usAqiPm10] }
-    var usAqiOzone: Int? { values[.usAqiOzone] }
-    var usAqiNitrogenDioxide: Int? { values[.usAqiNitrogenDioxide] }
-    var usAqiSulphurDioxide: Int? { values[.usAqiSulphurDioxide] }
-    var usAqiCarbonMonoxide: Int? { values[.usAqiCarbonMonoxide] }
-    var europeanAqi: Int? { values[.europeanAqi] }
-    var europeanAqiPm25: Int? { values[.europeanAqiPm25] }
-    var europeanAqiPm10: Int? { values[.europeanAqiPm10] }
-    var europeanAqiOzone: Int? { values[.europeanAqiOzone] }
-    var europeanAqiNitrogenDioxide: Int? { values[.europeanAqiNitrogenDioxide] }
-    var europeanAqiSulphurDioxide: Int? { values[.europeanAqiSulphurDioxide] }
-    /// Particle masses in µg/m³, rounded.
-    var pm25: Int? { values[.pm25] }
-    var pm10: Int? { values[.pm10] }
+    private func index(_ field: Field) -> Int? { values[field].map { Int($0.rounded()) } }
+
+    var usAqi: Int? { index(.usAqi) }
+    var usAqiPm25: Int? { index(.usAqiPm25) }
+    var usAqiPm10: Int? { index(.usAqiPm10) }
+    var usAqiOzone: Int? { index(.usAqiOzone) }
+    var usAqiNitrogenDioxide: Int? { index(.usAqiNitrogenDioxide) }
+    var usAqiSulphurDioxide: Int? { index(.usAqiSulphurDioxide) }
+    var usAqiCarbonMonoxide: Int? { index(.usAqiCarbonMonoxide) }
+    var europeanAqi: Int? { index(.europeanAqi) }
+    var europeanAqiPm25: Int? { index(.europeanAqiPm25) }
+    var europeanAqiPm10: Int? { index(.europeanAqiPm10) }
+    var europeanAqiOzone: Int? { index(.europeanAqiOzone) }
+    var europeanAqiNitrogenDioxide: Int? { index(.europeanAqiNitrogenDioxide) }
+    var europeanAqiSulphurDioxide: Int? { index(.europeanAqiSulphurDioxide) }
+    /// Particle masses in µg/m³, as given (the dust check reads them unrounded).
+    var pm25: Double? { values[.pm25] }
+    var pm10: Double? { values[.pm10] }
 }
 
 /// A city's air quality hours as last fetched, kept with the city's cached weather so a refresh
 /// within `maxAge` (the background one too, which may run in a fresh process) can reuse them
 /// instead of asking again: air quality changes slowly, and each response holds three days of hours.
-/// The same rules as on Android.
+/// The shared `AirQualityHours` decides when they can be reused.
 struct AirQualityHours: Codable, Equatable, Sendable {
     /// How long fetched air quality is reused for.
-    static let maxAge: TimeInterval = 3 * 60 * 60
-    /// How far ahead from now the hours must reach to be reused.
-    static let coverage: TimeInterval = 24 * 60 * 60
+    static let maxAge = TimeInterval(SunnyMistyRules.AirQualityHours.companion.MAX_AGE_SECONDS)
 
     let fetchedAt: Date
     let scale: AirQuality.Scale
     /// Each hour's air quality, by the hour's start in Unix seconds.
     let byHour: [Int: AirQuality]
 
-    /// Fetched under `maxAge` ago, on `scale`, and reaching from the hour in progress to at least
-    /// `coverage` from `now`.
+    /// Fetched under `maxAge` ago, on `scale`, and reaching from the hour in progress to at least a
+    /// day from `now`.
     func canBeReused(on scale: AirQuality.Scale, now: Date) -> Bool {
-        guard scale == self.scale,
-              (0 ..< Self.maxAge).contains(now.timeIntervalSince(fetchedAt)),
-              let first = byHour.keys.min(), let last = byHour.keys.max() else { return false }
-        let nowSeconds = now.timeIntervalSince1970
-        return TimeInterval(first) <= nowSeconds && TimeInterval(last + 3600) >= nowSeconds + Self.coverage
+        let hours = Dictionary(uniqueKeysWithValues: byHour.map { (KotlinLong(value: Int64($0.key)), $0.value.shared) })
+        return SunnyMistyRules.AirQualityHours(fetchedAtEpochSeconds: Shared.epoch(fetchedAt), scale: self.scale.shared, hours: hours)
+            .reusable(scale: scale.shared, nowEpochSeconds: Shared.epoch(now))
     }
 }

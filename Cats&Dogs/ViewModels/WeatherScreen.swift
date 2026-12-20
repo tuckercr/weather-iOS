@@ -229,7 +229,8 @@ struct WeatherScreenState {
             hours: config.rainOutlookHours,
             minChance: config.rainOutlookMinChance,
             units: weather.units,
-            nextRainLine: nextRain?.line(timeZone: timeZone)
+            nextRain: nextRain,
+            timeZone: timeZone
         )
 
         let walkAdvice = forecast.successValue == nil
