@@ -122,8 +122,10 @@ struct RainOutlook: Equatable {
         }
     }
 
-    /// An amount the shared rules rounded, with the decimals they kept: "2.5", "12", "0.25".
-    static func text(_ amount: RainAmount) -> String {
-        String(format: "%.\(amount.decimals)f", amount.value)
+    /// An amount the shared rules rounded, with the decimals they kept, in the phone's digits and
+    /// decimal separator: "2.5" ("2,5" in Germany), "12", "0.25". As Android writes it.
+    static func text(_ amount: RainAmount, locale: Locale = .current) -> String {
+        let decimals = Int(amount.decimals)
+        return amount.value.formatted(.number.precision(.fractionLength(decimals)).grouping(.never).locale(locale))
     }
 }

@@ -43,7 +43,7 @@ enum Shared {
 
     /// The UTC offset the shared rules read `timeZone` at, at `date`: a city's fixed offset, or the
     /// phone's zone at that moment for a reading cached before offsets were kept.
-    static func offset(_ timeZone: TimeZone, at date: Date) -> Int32 { Int32(timeZone.secondsFromGMT(for: date)) }
+    static func offset(_ timeZone: TimeZone, at date: Date) -> Int32 { Int32(clamping: timeZone.secondsFromGMT(for: date)) }
 
     /// A fixed-offset zone for an offset the shared rules hand back with a clock time.
     static func timeZone(offset: Int32) -> TimeZone { TimeZone(secondsFromGMT: Int(offset)) ?? .current }
@@ -69,7 +69,7 @@ extension WeatherUnits {
 
 extension Optional where Wrapped == Int {
     var kotlinLong: KotlinLong? { map { KotlinLong(value: Int64($0)) } }
-    var kotlinInt: KotlinInt? { map { KotlinInt(value: Int32($0)) } }
+    var kotlinInt: KotlinInt? { map { KotlinInt(value: Int32(clamping: $0)) } }
 }
 
 extension Optional where Wrapped == Double {
@@ -94,7 +94,7 @@ extension AirQuality.Pollutant: SharedEnumMirror {
 
 extension AirQuality {
     var shared: Shared.AirQuality {
-        Shared.AirQuality(index: Int32(index), scale: scale.shared, mainPollutant: mainPollutant?.shared)
+        Shared.AirQuality(index: Int32(clamping: index), scale: scale.shared, mainPollutant: mainPollutant?.shared)
     }
 }
 
@@ -107,11 +107,11 @@ extension HourlySlot {
             temperature: temperature,
             feelsLike: feelsLike,
             windSpeed: windSpeed,
-            windDeg: Int32(windDeg),
-            humidity: Int32(humidity),
-            pressure: Int32(pressure),
+            windDeg: Int32(clamping: windDeg),
+            humidity: Int32(clamping: humidity),
+            pressure: Int32(clamping: pressure),
             units: units.shared,
-            precipitationChance: Int32(precipitationChance),
+            precipitationChance: Int32(clamping: precipitationChance),
             precipitationMm: precipitationMm.kotlin,
             uvIndex: uvIndex.kotlin,
             pavementTemperature: pavementTemperature.kotlin,
@@ -143,7 +143,7 @@ extension DayForecast {
             tempMax: tempMax,
             units: units.shared,
             hourlySlots: hourlySlots.map(\.shared),
-            precipitationChance: Int32(precipitationChance),
+            precipitationChance: Int32(clamping: precipitationChance),
             uvIndexMax: uvIndexMax.kotlin,
             quarterHours: (quarterHours ?? []).map(\.shared),
             sunriseEpoch: sunriseEpoch.kotlinLong,
@@ -163,12 +163,12 @@ extension CurrentWeather {
             feelsLike: feelsLike,
             tempMin: tempMin,
             tempMax: tempMax,
-            humidityPercent: Int32(humidityPercent),
-            pressureHpa: Int32(pressureHpa),
+            humidityPercent: Int32(clamping: humidityPercent),
+            pressureHpa: Int32(clamping: pressureHpa),
             windSpeed: windSpeed,
-            windDeg: Int32(windDeg),
+            windDeg: Int32(clamping: windDeg),
             visibilityMeters: visibilityMeters.kotlinInt,
-            cloudPercent: Int32(cloudPercent),
+            cloudPercent: Int32(clamping: cloudPercent),
             units: units.shared,
             sunriseEpoch: sunriseEpoch.kotlinLong,
             sunsetEpoch: sunsetEpoch.kotlinLong,
@@ -222,18 +222,18 @@ extension PetWeatherThresholds {
     var shared: Shared.PetWeatherThresholds {
         Shared.PetWeatherThresholds(
             hotPavementC: hotPavementC,
-            maxRainChancePercent: Int32(maxRainChance),
+            maxRainChancePercent: Int32(clamping: maxRainChance),
             comfortMinC: comfortC.lowerBound,
             comfortMaxC: comfortC.upperBound,
-            walkHoursStart: Int32(walkHours.lowerBound),
-            walkHoursEnd: Int32(walkHours.upperBound),
+            walkHoursStart: Int32(clamping: walkHours.lowerBound),
+            walkHoursEnd: Int32(clamping: walkHours.upperBound),
             petHotC: petHotC,
             petColdC: petColdC,
             warmPavementC: warmPavementC,
             icyPavementC: icyPavementC,
             dangerousPavementC: dangerousPavementC,
-            badAirBand: Int32(badAirBand),
-            windyForce: Int32(windyForce),
+            badAirBand: Int32(clamping: badAirBand),
+            windyForce: Int32(clamping: windyForce),
             airQualityEnabled: airQualityEnabled
         )
     }

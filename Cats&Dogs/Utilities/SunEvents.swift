@@ -63,12 +63,16 @@ enum HourlyStripItem: Equatable, Identifiable {
     /// or after it, so a 6:50 sunset sits between 6 PM and 7 PM. The shared `hourlyStrip`.
     static func strip(_ slots: [HourlySlot], events: [SunEvent], now: Date) -> [HourlyStripItem] {
         let shared = slots.map(\.shared)
-        let index = Dictionary(shared.enumerated().map { (ObjectIdentifier($0.element), $0.offset) }, uniquingKeysWith: { first, _ in first })
-        return SunEventsKt.hourlyStrip(slots: shared, events: events.map(\.shared), nowEpochSeconds: Shared.epoch(now)).compactMap { item in
-            switch item {
-            case let hour as HourlyStripItemHour: index[ObjectIdentifier(hour.slot)].map { .hour(slots[$0]) }
-            case let sun as HourlyStripItemSun: .sun(SunEvent(sun.event))
-            default: nil
+        // The slots come back by identity, so `shared` must outlive the lookups: a released wrapper
+        // could come back as a new object, or another's address.
+        return withExtendedLifetime(shared) {
+            let index = Dictionary(shared.enumerated().map { (ObjectIdentifier($0.element), $0.offset) }, uniquingKeysWith: { first, _ in first })
+            return SunEventsKt.hourlyStrip(slots: shared, events: events.map(\.shared), nowEpochSeconds: Shared.epoch(now)).compactMap { item in
+                switch item {
+                case let hour as HourlyStripItemHour: index[ObjectIdentifier(hour.slot)].map { .hour(slots[$0]) }
+                case let sun as HourlyStripItemSun: .sun(SunEvent(sun.event))
+                default: nil
+                }
             }
         }
     }

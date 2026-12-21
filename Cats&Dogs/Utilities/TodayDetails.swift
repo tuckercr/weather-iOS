@@ -211,9 +211,10 @@ enum TodayDetails {
     }
 
     /// Joins each number to its unit with a no-break space, so large text never leaves "°F", "mph" or
-    /// "PM" stranded on a line of its own. The shared `keepUnitsTogether`.
+    /// "PM" stranded on a line of its own. The time formatter's narrow no-break space before AM/PM is
+    /// replaced too, since SwiftUI still wraps at it. `\d` matches any digit the phone writes.
     static func keepUnitsTogether(_ text: String) -> String {
-        TodayDetailsKt.keepUnitsTogether(text: text)
+        text.replacing(/(\d)[ \u{202F}](?=°|%|mph\b|m\/s|km\b|mi\b|m\b|AM\b|PM\b)/) { "\($0.1)\u{00A0}" }
     }
 
     private static let spokenCompassPoints = [String(localized: "north", comment: "Compass point a wind comes from, spoken by VoiceOver"), String(localized: "northeast", comment: "Compass point a wind comes from, spoken by VoiceOver"), String(localized: "east", comment: "Compass point a wind comes from, spoken by VoiceOver"), String(localized: "southeast", comment: "Compass point a wind comes from, spoken by VoiceOver"), String(localized: "south", comment: "Compass point a wind comes from, spoken by VoiceOver"), String(localized: "southwest", comment: "Compass point a wind comes from, spoken by VoiceOver"), String(localized: "west", comment: "Compass point a wind comes from, spoken by VoiceOver"), String(localized: "northwest", comment: "Compass point a wind comes from, spoken by VoiceOver")]

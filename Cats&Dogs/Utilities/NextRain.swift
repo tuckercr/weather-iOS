@@ -100,7 +100,8 @@ extension CurrentWeather {
     func withRainNow(_ forecast: [DayForecast], at now: Date) -> CurrentWeather {
         let days = forecast.map(\.shared)
         let shared = shared
-        let wet = shared.withRainNow(forecast: days, nowEpochSeconds: Shared.epoch(now))
+        // The words come from NextRain.condition below, so the shared rule's are left empty.
+        let wet = shared.withRainNow(forecast: days, nowEpochSeconds: Shared.epoch(now)) { _ in "" }
         guard wet !== shared, let rain = NextRainKt.rainNow(forecast: days, nowEpochSeconds: Shared.epoch(now)) else { return self }
         let condition = NextRain.condition(rain, isDay: !wet.iconCode.hasSuffix("n"))
         return CurrentWeather(

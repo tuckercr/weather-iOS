@@ -107,4 +107,52 @@ final class SharedRulesBridgingTests: XCTestCase {
         thresholds.comfortC = 5 ... 22
         XCTAssertEqual(PetWeatherThresholds(thresholds.shared), thresholds)
     }
+
+    // MARK: - Bad data doesn't end the app (a Kotlin exception would)
+
+    func testOutOfRangeRemoteConfigNumbersFallBackToTheDefaults() {
+        let thresholds = PetWeatherThresholds.validated(maxRainChance: 3_000_000_000, walkHoursStart: Int.max, walkHoursEnd: Int.min, badAirBand: 10_000_000_000)
+        XCTAssertEqual(thresholds, PetWeatherThresholds.validated())
+    }
+
+    func testACorruptCachedOffsetDoesNotThrow() {
+        let reading = CurrentWeather(
+            cityName: "Nowhere", conditionMain: "Clear", description: "clear sky", iconCode: "01d",
+            temperature: 18, feelsLike: 18, tempMin: 10, tempMax: 20, humidityPercent: 50, pressureHpa: Int.max,
+            windSpeed: 2, windDeg: -90, visibilityMeters: Int.max, cloudPercent: 0, units: .metric,
+            sunriseEpoch: nil, sunsetEpoch: nil, timezoneOffsetSeconds: 90_000, observedAtEpoch: 1_767_268_800
+        )
+        let now = Date(timeIntervalSince1970: 1_767_268_800)
+        XCTAssertFalse(StaleWeather.isTooOldToShowAsNow(reading, now: now))
+        XCTAssertEqual(PetMood.forReading(reading, at: now, thresholds: .validated()), PetMood.forReading(reading, at: now, thresholds: .validated()))
+    }
+
+    // MARK: - What the app writes
+
+    func testRainAmountsUseThePhonesDecimalSeparator() {
+        let amount = RainAmount(value: 2.5, decimals: 1)
+        XCTAssertEqual(RainOutlook.text(amount, locale: Locale(identifier: "en_US")), "2.5")
+        XCTAssertEqual(RainOutlook.text(amount, locale: Locale(identifier: "de_DE")), "2,5")
+        XCTAssertEqual(RainOutlook.text(RainAmount(value: 12, decimals: 0), locale: Locale(identifier: "en_US")), "12")
+        XCTAssertEqual(RainOutlook.text(RainAmount(value: 0.25, decimals: 2), locale: Locale(identifier: "en_US")), "0.25")
+    }
+
+    func testUnitsStayWithNumbersInAnyDigits() {
+        XCTAssertEqual(TodayDetails.keepUnitsTogether("4 mi"), "4\u{00A0}mi")
+        XCTAssertEqual(TodayDetails.keepUnitsTogether("\u{0664} mi"), "\u{0664}\u{00A0}mi")
+        XCTAssertEqual(TodayDetails.keepUnitsTogether("7:53\u{202F}AM"), "7:53\u{00A0}AM")
+    }
+
+    func testAnOldForecastWithoutHourTimesFindsTodayByItsLabel() {
+        let timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let date = Date(timeIntervalSince1970: 1_767_268_800)
+        let day = DayForecast(
+            dateLabel: WeatherFormatting.todayLabel(timeZone: timeZone, on: date), conditionMain: "Clear",
+            description: "clear sky", iconCode: "01d", temperature: 10, feelsLike: 10, tempMin: 5, tempMax: 15,
+            units: .metric, hourlySlots: []
+        )
+        XCTAssertTrue(day.isDay(of: date, in: timeZone))
+        XCTAssertFalse(day.isDay(of: date.addingTimeInterval(86_400), in: timeZone))
+    }
+
 }
