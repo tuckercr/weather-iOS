@@ -99,8 +99,8 @@ enum WalkAdvisor {
     static func advice(
         currentFeelsLikeC: Double,
         upcoming: [HourlySlot],
-        now: Date = Date(),
-        timeZone: TimeZone = .current,
+        now: Date,
+        timeZone: TimeZone,
         thresholds: PetWeatherThresholds = .standard,
         conditionNow: String? = nil,
         windForceNow: Int? = nil,

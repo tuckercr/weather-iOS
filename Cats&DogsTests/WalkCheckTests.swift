@@ -40,7 +40,7 @@ final class WalkCheckTests: XCTestCase {
     // MARK: - The walk card
 
     private func advice(_ slots: [HourlySlot], feelsLikeC: Double = 18, conditionNow: String? = nil) -> WalkAdvice? {
-        WalkAdvisor.advice(currentFeelsLikeC: feelsLikeC, upcoming: slots, conditionNow: conditionNow)
+        WalkAdvisor.advice(currentFeelsLikeC: feelsLikeC, upcoming: slots, now: noon, timeZone: utc, conditionNow: conditionNow)
     }
 
     func testTheRatingSaysWhyWhenItIsMoreThanAWait() {
@@ -412,7 +412,7 @@ final class WalkCheckTests: XCTestCase {
         )
         XCTAssertEqual(PetMood.walkCaptions(check(hot), hasDog: true)?.first, "Hot pavement! Sunny's sticking to the grass today.")
         // The advice for now leaves it out too.
-        let advice = WalkAdvisor.advice(currentFeelsLikeC: 18, upcoming: [slot(pavement: 60)], hasDog: false)
+        let advice = WalkAdvisor.advice(currentFeelsLikeC: 18, upcoming: [slot(pavement: 60)], now: noon, timeZone: utc, hasDog: false)
         XCTAssertNil(advice?.now.pavement)
         XCTAssertEqual(advice?.rating, .great)
     }
