@@ -180,7 +180,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				C6F1BA002FF1000000A1B2C3 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
-				C6F1BA072FF1000000A1B2C3 /* XCLocalSwiftPackageReference "../../StudioProjects/sunny-misty-shared" */,
+				C6F1BA072FF1000000A1B2C3 /* XCRemoteSwiftPackageReference "sunny-misty-shared" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = C6ACE5D12FD1E5C2008E6E91 /* Products */;
@@ -575,13 +575,6 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCLocalSwiftPackageReference section */
-		C6F1BA072FF1000000A1B2C3 /* XCLocalSwiftPackageReference "../../StudioProjects/sunny-misty-shared" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = "../../StudioProjects/sunny-misty-shared";
-		};
-/* End XCLocalSwiftPackageReference section */
-
 /* Begin XCRemoteSwiftPackageReference section */
 		C6F1BA002FF1000000A1B2C3 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -589,6 +582,14 @@
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 12.19.2;
+			};
+		};
+		C6F1BA072FF1000000A1B2C3 /* XCRemoteSwiftPackageReference "sunny-misty-shared" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/tuckercr/sunny-misty-shared";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.0.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
@@ -611,6 +612,7 @@
 		};
 		C6F1BA082FF1000000A1B2C3 /* SunnyMistyRules */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = C6F1BA072FF1000000A1B2C3 /* XCRemoteSwiftPackageReference "sunny-misty-shared" */;
 			productName = SunnyMistyRules;
 		};
 /* End XCSwiftPackageProductDependency section */
