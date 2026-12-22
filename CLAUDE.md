@@ -38,7 +38,8 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
 # Build for a simulator without touching it, then simctl install / launch
   -destination 'generic/platform=iOS Simulator' ARCHS=arm64
 
-# After changing the shared rules: rebuild the XCFramework the project's local package uses
+# The project uses the released shared package by version. To try unreleased rules, add the
+# shared checkout as a local package in Xcode (it overrides the remote one; don't commit it) and build:
 (cd ~/StudioProjects/sunny-misty-shared && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
   ./gradlew :rules:assembleSunnyMistyRulesReleaseXCFramework)
 

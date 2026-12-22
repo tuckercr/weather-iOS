@@ -538,10 +538,13 @@ return values, never text: the app keeps its wording in its String Catalog.
   shared results come back as the app's Swift types (`WalkAdvice`, `WalkCheck`, `PetMood`,
   `SeasonalTheme` and the tiles' enums, which mirror the shared enums case for case), with clock
   times (`TimeLabel`) written as the hour labels read.
-- The project links the package from a checkout next to this one (`../../StudioProjects/sunny-misty-shared`),
-  whose `Package.swift` points at the XCFramework Gradle builds. After a change there, rebuild it:
-  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./gradlew :rules:assembleSunnyMistyRulesReleaseXCFramework`.
-  A release of the shared module publishes the XCFramework, and the app then takes it by version.
+- The project takes the released package by version (from 1.0.0), so building the app never needs
+  Gradle. To try a change to the rules before it's released: in Xcode, drag the shared checkout's
+  folder into the project navigator (a local package overrides the remote one), build its
+  XCFramework with
+  `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./gradlew :rules:assembleSunnyMistyRulesReleaseXCFramework`,
+  and remove the override before committing. A release of the shared module publishes a new
+  XCFramework; raise the version here to take it.
 
 ## Accessibility
 
