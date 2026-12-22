@@ -1,63 +1,38 @@
 import Foundation
+@preconcurrency import SunnyMistyRules
 
-/// How Sunny (the dog) and Misty (the cat) react on the home screen, derived from the current conditions.
-enum PetMood: CaseIterable {
+/// How Sunny (the dog) and Misty (the cat) react on the home screen, derived from the current
+/// conditions: the shared `PetMood`, which picks it. The captions are the app's.
+enum PetMood: SharedEnumMirror {
     /// `fair` is a clear day that's chilly or mild, `sunny` a clear day that's warm (sunglasses on).
     case fair, sunny, cloudy, rain, storm, snow, hot, cold, night
 
-    /// Precipitation and storms win over temperature, temperature extremes win over time of day,
-    /// and an OpenWeatherMap icon ending in "n" means night. Hot and cold go by the feels-like
-    /// temperature, since humid heat and wind chill are what pets feel, and a clear day is warm by
-    /// the Feels Like tile's bands (above the walk comfort range). Same rules as Android's
-    /// `PetMood.forConditions`.
     /// The pets' mood for `weather` at `now`: day or night by the clock, so a reading cached before
-    /// sunset doesn't show the daytime pets. What the hero shows.
+    /// sunset doesn't show the daytime pets. What the hero shows. The shared `petMoodAt`.
     static func forReading(_ weather: CurrentWeather, at now: Date, thresholds: PetWeatherThresholds) -> PetMood {
-        forConditions(
-            conditionMain: weather.conditionMain,
-            iconCode: StaleWeather.iconCode(weather, at: now),
-            feelsLikeC: weather.units.toCelsius(weather.feelsLike),
-            thresholds: thresholds
-        )
+        PetMood(ordinal: weather.shared.petMoodAt(nowEpochSeconds: Shared.epoch(now), thresholds: thresholds.shared).ordinal)
     }
 
-    /// Fog, mist or haze: Open-Meteo's fog codes and OpenWeather's "Fog", "Mist" and "Haze". Not a
-    /// mood of its own: the scene draws fog over whatever the mood is, so cold fog keeps the scarves
-    /// and the cold captions, and a foggy night keeps the night sky. Same as Android's `isFoggy`.
+    /// Fog, mist or haze: not a mood of its own, but drawn over whatever the mood is. The shared
+    /// `isFoggy`.
     static func isFoggy(conditionMain: String) -> Bool {
-        ["fog", "mist", "haze"].contains(conditionMain.lowercased())
+        PetMoodKt.isFoggy(conditionMain: conditionMain)
     }
 
     /// The pets' mood in the forecast hour `slot`, for a briefing planned ahead for it.
     static func forHour(_ slot: HourlySlot, thresholds: PetWeatherThresholds) -> PetMood {
-        forConditions(
-            conditionMain: StaleWeather.conditionMain(forIcon: slot.iconCode),
-            iconCode: slot.iconCode,
-            feelsLikeC: slot.units.toCelsius(slot.feelsLike),
-            thresholds: thresholds
-        )
+        PetMood(ordinal: PetMoodKt.petMoodForHour(slot: slot.shared, thresholds: thresholds.shared).ordinal)
     }
 
+    /// Precipitation and storms win over temperature, temperature extremes win over time of day, and
+    /// an icon ending in "n" means night. The shared `petMoodFor`.
     static func forConditions(
         conditionMain: String,
         iconCode: String,
         feelsLikeC: Double,
         thresholds: PetWeatherThresholds = .standard
     ) -> PetMood {
-        switch conditionMain.lowercased() {
-        case "thunderstorm": return .storm
-        case "snow": return .snow
-        case "rain", "drizzle": return .rain
-        default:
-            if feelsLikeC >= thresholds.petHotC { return .hot }
-            if feelsLikeC <= thresholds.petColdC { return .cold }
-            if iconCode.hasSuffix("n") { return .night }
-            if conditionMain.caseInsensitiveCompare("clear") == .orderedSame {
-                let band = TodayDetails.feelsLikeBand(feelsLikeC: feelsLikeC, thresholds: thresholds)
-                return band == .warm ? .sunny : .fair
-            }
-            return .cloudy
-        }
+        PetMood(ordinal: PetMoodKt.petMoodFor(conditionMain: conditionMain, iconCode: iconCode, feelsLikeC: feelsLikeC, thresholds: thresholds.shared).ordinal)
     }
 
     /// Captions in the pets' voice. One is picked per day so it varies without changing on refresh.

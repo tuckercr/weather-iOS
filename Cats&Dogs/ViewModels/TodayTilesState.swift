@@ -235,6 +235,6 @@ struct SkyTile {
         self.headline = TodayDetails.keepUnitsTogether(headline)
         // Dark by today's sun times in the city, as the rest of the screen goes by.
         let dark = StaleWeather.isDark(StaleWeather.withSunTimesToday(weather, at: now), at: now)
-        mistyLine = band.map { dark ? TodayDetails.mistyNightLine(band: $0, sky: sky) : $0.mistyLine }
+        mistyLine = TodayDetails.mistyLine(band: band, sky: sky, dark: dark)
     }
 }

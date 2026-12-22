@@ -1,4 +1,5 @@
 import Foundation
+@preconcurrency import SunnyMistyRules
 
 struct CurrentWeather: Codable, Equatable {
     var cityName: String
@@ -106,11 +107,11 @@ struct QuarterHour: Codable, Equatable {
 extension Array where Element == HourlySlot {
     /// Drops slots that are already over, keeping the one in progress. Past hours are only removed
     /// when a forecast is downloaded, so a cached forecast, a failed refresh or an app left open for
-    /// hours would otherwise start in the past. Keeping from the last slot that started at or before
-    /// `now` works for hourly and 3-hourly data alike. Slots without a timestamp are kept.
+    /// hours would otherwise start in the past. The shared `fromCurrentSlot`: from the last slot that
+    /// started at or before `now`, for hourly and 3-hourly data alike; slots without a timestamp are
+    /// kept.
     func upcoming(from now: Date) -> [HourlySlot] {
-        let nowEpoch = Int(now.timeIntervalSince1970)
-        guard let current = lastIndex(where: { ($0.epochSeconds ?? .max) <= nowEpoch }) else { return self }
-        return Array(self[current...])
+        let shared = map(\.shared)
+        return matching(CurrentSlotsKt.fromCurrentSlot(shared, nowEpochSeconds: Shared.epoch(now)), in: shared)
     }
 }

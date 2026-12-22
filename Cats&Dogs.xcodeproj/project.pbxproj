@@ -10,6 +10,7 @@
 		C6F1BA032FF1000000A1B2C3 /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = C6F1BA012FF1000000A1B2C3 /* FirebaseAnalyticsCore */; };
 		C6F1BA042FF1000000A1B2C3 /* FirebaseRemoteConfig in Frameworks */ = {isa = PBXBuildFile; productRef = C6F1BA022FF1000000A1B2C3 /* FirebaseRemoteConfig */; };
 		C6F1BA062FF1000000A1B2C3 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = C6F1BA052FF1000000A1B2C3 /* FirebaseCrashlytics */; };
+		C6F1BA092FF1000000A1B2C3 /* SunnyMistyRules in Frameworks */ = {isa = PBXBuildFile; productRef = C6F1BA082FF1000000A1B2C3 /* SunnyMistyRules */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -62,6 +63,7 @@
 				C6F1BA032FF1000000A1B2C3 /* FirebaseAnalyticsCore in Frameworks */,
 				C6F1BA042FF1000000A1B2C3 /* FirebaseRemoteConfig in Frameworks */,
 				C6F1BA062FF1000000A1B2C3 /* FirebaseCrashlytics in Frameworks */,
+				C6F1BA092FF1000000A1B2C3 /* SunnyMistyRules in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -119,6 +121,7 @@
 				C6F1BA012FF1000000A1B2C3 /* FirebaseAnalyticsCore */,
 				C6F1BA022FF1000000A1B2C3 /* FirebaseRemoteConfig */,
 				C6F1BA052FF1000000A1B2C3 /* FirebaseCrashlytics */,
+				C6F1BA082FF1000000A1B2C3 /* SunnyMistyRules */,
 			);
 			productName = "Cats&Dogs";
 			productReference = C6ACE5D02FD1E5C2008E6E91 /* Cats&Dogs.app */;
@@ -177,6 +180,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				C6F1BA002FF1000000A1B2C3 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				C6F1BA072FF1000000A1B2C3 /* XCRemoteSwiftPackageReference "sunny-misty-shared" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = C6ACE5D12FD1E5C2008E6E91 /* Products */;
@@ -580,6 +584,14 @@
 				minimumVersion = 12.19.2;
 			};
 		};
+		C6F1BA072FF1000000A1B2C3 /* XCRemoteSwiftPackageReference "sunny-misty-shared" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/tuckercr/sunny-misty-shared";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.0.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -597,6 +609,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = C6F1BA002FF1000000A1B2C3 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseCrashlytics;
+		};
+		C6F1BA082FF1000000A1B2C3 /* SunnyMistyRules */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C6F1BA072FF1000000A1B2C3 /* XCRemoteSwiftPackageReference "sunny-misty-shared" */;
+			productName = SunnyMistyRules;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

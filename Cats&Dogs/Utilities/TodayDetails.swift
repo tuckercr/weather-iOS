@@ -1,4 +1,5 @@
 import Foundation
+@preconcurrency import SunnyMistyRules
 
 /// Which Today tiles show, from Remote Config. UV starts off.
 struct TodayTileSwitches: Equatable {
@@ -11,30 +12,34 @@ struct TodayTileSwitches: Equatable {
     var sky = true
 }
 
-/// The rules behind the Today tiles, kept out of the views so they can be tested. Same rules as
-/// Android's `util/TodayDetails.kt`.
+/// What the Today tiles say. The rules are the shared module's (`TodayDetails.kt`), which return
+/// values; the words are here, and the Swift enums mirror the shared ones case for case.
 enum TodayDetails {
     /// The UV tile's line: today's peak while it's still ahead ("Peak 8 at 1 PM"); from the peak hour
     /// on, shade for pale-nosed dogs on a high day (6 and up) with a dog, otherwise "At today's peak"
-    /// or "Easing off now". "No more UV today" when the highest UV left today rounds to 0.
-    /// `isPetLine` is set for the dog's line, which takes the pets' colour.
+    /// or "Easing off now". "No more UV today" when the highest UV left today rounds to 0. The shared
+    /// `uvLine`. `isPetLine` is set for the dog's line, which takes the pets' colour.
     static func uvLine(
         peak: HourlySlot?,
         now: Date,
         hasDog: Bool
     ) -> (text: String, isPetLine: Bool) {
-        guard let peak, let peakUV = peak.uvIndex else { return ("", false) }
-        let rounded = Int(peakUV.rounded())
-        if rounded == 0 { return (String(localized: "No more UV today", comment: "UV Index tile line when the rest of today has no UV."), false) }
-        guard let start = peak.date else { return (String(localized: "Peak \(rounded) today", comment: "UV Index tile line. The number is the UV index."), false) }
-        if start > now { return (String(localized: "Peak \(rounded) at \(peak.timeLabel)", comment: "UV Index tile line. The number is the UV index."), false) }
-        if hasDog, rounded >= 6 { return (String(localized: "Shade for pale noses", comment: "UV Index tile line. The number is the UV index."), true) }
-        return start.addingTimeInterval(60 * 60) > now ? (String(localized: "At today's peak", comment: "UV Index tile line. The number is the UV index."), false) : (String(localized: "Easing off now", comment: "UV Index tile line. The number is the UV index."), false)
+        switch TodayDetailsKt.uvLine(peak: peak?.shared, nowEpochSeconds: Shared.epoch(now), hasDog: hasDog) {
+        case is UvLineNoMore: (String(localized: "No more UV today", comment: "UV Index tile line when the rest of today has no UV."), false)
+        case let today as UvLinePeakToday: (String(localized: "Peak \(Int(today.uv)) today", comment: "UV Index tile line. The number is the UV index."), false)
+        case let peak as UvLinePeak: (String(localized: "Peak \(Int(peak.uv)) at \(peak.timeLabel)", comment: "UV Index tile line. The number is the UV index."), false)
+        case is UvLinePaleNoses: (String(localized: "Shade for pale noses", comment: "UV Index tile line. The number is the UV index."), true)
+        case is UvLineAtPeak: (String(localized: "At today's peak", comment: "UV Index tile line. The number is the UV index."), false)
+        case is UvLineEasingOff: (String(localized: "Easing off now", comment: "UV Index tile line. The number is the UV index."), false)
+        default: ("", false)
+        }
     }
 
     /// How far you can see, in the bands Misty's View names.
-    enum VisibilityBand: Equatable {
+    enum VisibilityBand: Equatable, SharedEnumMirror {
         case excellent, good, moderate, poor
+
+        var shared: Shared.VisibilityBand { Shared.VisibilityBand.entries[ordinal] }
 
         var name: String {
             switch self {
@@ -46,50 +51,37 @@ enum TodayDetails {
         }
 
         /// Misty, watching from the window.
-        var mistyLine: String {
-            switch self {
-            case .excellent: String(localized: "Misty can see the whole street", comment: "Misty's line about how far she can see, on the Misty's View tile")
-            case .good: String(localized: "Misty can see down the block", comment: "Misty's line about how far she can see, on the Misty's View tile")
-            case .moderate: String(localized: "The end of the street looks fuzzy", comment: "Misty's line about how far she can see, on the Misty's View tile")
-            case .poor: String(localized: "Misty can't see past the garden", comment: "Misty's line about how far she can see, on the Misty's View tile")
-            }
-        }
+        var mistyLine: String { TodayDetails.mistyText(shared.mistyLine) }
     }
 
     /// OpenWeather reports visibility up to 10 km and no further, so 10 km means "at least 10 km".
     static func visibilityBand(meters: Int) -> VisibilityBand {
-        switch meters {
-        case 10_000...: .excellent
-        case 5_000...: .good
-        case 1_000...: .moderate
-        default: .poor
-        }
+        VisibilityBand(ordinal: TodayDetailsKt.visibilityBand(meters: Int32(clamping: meters)).ordinal)
     }
 
-    private static let metersPerMile = 1609.344
-
     /// Visibility as a number to show beside its band, or nil at OpenWeather's 10 km cap, where
-    /// "Excellent visibility" says it all (and 10 km would read as an odd 6.2 mi). Whole kilometres
-    /// or miles, except under 1 km: tenths of a mile, or metres to the nearest 100.
+    /// "Excellent visibility" says it all. The shared `visibilityDistance`: whole kilometres or miles,
+    /// except under 1 km: tenths of a mile, or metres to the nearest 100.
     static func visibilityDistance(meters: Int, inMiles: Bool) -> String? {
-        guard visibilityBand(meters: meters) != .excellent else { return nil }
-        let miles = Double(meters) / metersPerMile
-        if inMiles, meters < 1_000 {
-            let tenths = String(format: "%.1f", max(1, (miles * 10).rounded()) / 10)
+        guard let distance = TodayDetailsKt.visibilityDistance(meters: Int32(clamping: meters), inMiles: inMiles) else { return nil }
+        switch distance.unit {
+        case .miles where distance.decimals > 0:
+            let tenths = String(format: "%.\(distance.decimals)f", distance.value)
             return String(localized: "\(tenths) mi", comment: "Visibility distance with its unit")
+        case .miles:
+            return String(localized: "\(Int(distance.value)) mi", comment: "Visibility distance with its unit")
+        case .meters:
+            return String(localized: "\(Int(distance.value)) m", comment: "Visibility distance with its unit")
+        default:
+            return String(localized: "\(Int(distance.value)) km", comment: "Visibility distance with its unit")
         }
-        if inMiles {
-            return String(localized: "\(max(1, Int(miles.rounded()))) mi", comment: "Visibility distance with its unit")
-        }
-        if meters < 1_000 {
-            return String(localized: "\(max(1, Int((Double(meters) / 100).rounded())) * 100) m", comment: "Visibility distance with its unit")
-        }
-        return String(localized: "\(Int((Double(meters) / 1_000).rounded())) km", comment: "Visibility distance with its unit")
     }
 
     /// Misty's View's word for the sky.
-    enum SkyCondition: Equatable {
+    enum SkyCondition: Equatable, SharedEnumMirror {
         case clear, partlyCloudy, mostlyCloudy, overcast, mist, haze, fog, smoke, dust
+
+        var shared: Shared.SkyCondition { Shared.SkyCondition.entries[ordinal] }
 
         var name: String {
             switch self {
@@ -107,50 +99,34 @@ enum TodayDetails {
     }
 
     /// Mist, haze, fog, smoke and dust come from OpenWeather's condition group, since they are what
-    /// limits the view; otherwise the cloud cover decides. Without a cloud cover (the forecast
-    /// standing in for an old reading has none), the icon's cloud level decides instead.
+    /// limits the view; otherwise the cloud cover decides, or without one (the forecast standing in
+    /// for an old reading has none) the icon's cloud level. The shared `skyCondition`.
     static func skyCondition(conditionMain: String, cloudPercent: Int?, iconCode: String) -> SkyCondition {
-        switch conditionMain.lowercased() {
-        case "mist": return .mist
-        case "haze": return .haze
-        case "fog": return .fog
-        case "smoke", "ash": return .smoke
-        case "dust", "sand": return .dust
-        default: break
-        }
-        guard let cloudPercent else {
-            switch iconCode.prefix(2) {
-            case "01": return .clear
-            case "02": return .partlyCloudy
-            case "03": return .mostlyCloudy
-            default: return .overcast
-            }
-        }
-        switch cloudPercent {
-        case ...10: return .clear
-        case ...50: return .partlyCloudy
-        case ...84: return .mostlyCloudy
-        default: return .overcast
-        }
+        SkyCondition(ordinal: TodayDetailsKt.skyCondition(conditionMain: conditionMain, cloudPercent: cloudPercent.kotlinInt, iconCode: iconCode).ordinal)
     }
 
-    /// Misty's line when it's dark in the city, in place of `VisibilityBand.mistyLine`: she can't
-    /// see down the street at night, so it's the streetlights and the stars. Poor visibility keeps
-    /// its day line, then a moderate band or a murky sky makes the streetlights fuzzy, then the
-    /// cloud cover decides how many stars she can see.
+    /// Misty's line for the tile, or nil without a visibility to go on: after dark the streetlights
+    /// and the stars, otherwise how far down the street she can see. The shared `mistyLine`.
+    static func mistyLine(band: VisibilityBand?, sky: SkyCondition, dark: Bool) -> String? {
+        TodayDetailsKt.mistyLine(band: band?.shared, sky: sky.shared, dark: dark).map(mistyText)
+    }
+
+    /// Misty's line when it's dark in the city, in place of `VisibilityBand.mistyLine`. The shared
+    /// `mistyNightLine`.
     static func mistyNightLine(band: VisibilityBand, sky: SkyCondition) -> String {
-        if band == .poor { return band.mistyLine }
-        let fuzzy = String(localized: "The streetlights look fuzzy", comment: "Misty's line about the view at night, on the Misty's View tile")
-        if band == .moderate { return fuzzy }
-        switch sky {
-        case .mist, .haze, .fog, .smoke, .dust:
-            return fuzzy
-        case .clear:
-            return String(localized: "Misty can see the stars", comment: "Misty's line about the view at night, on the Misty's View tile")
-        case .partlyCloudy:
-            return String(localized: "Misty can spot a few stars", comment: "Misty's line about the view at night, on the Misty's View tile")
-        case .mostlyCloudy, .overcast:
-            return String(localized: "No stars for Misty tonight", comment: "Misty's line about the view at night, on the Misty's View tile")
+        mistyText(TodayDetailsKt.mistyNightLine(band: band.shared, sky: sky.shared))
+    }
+
+    fileprivate static func mistyText(_ line: MistyLine) -> String {
+        switch line {
+        case .wholeStreet: String(localized: "Misty can see the whole street", comment: "Misty's line about how far she can see, on the Misty's View tile")
+        case .downTheBlock: String(localized: "Misty can see down the block", comment: "Misty's line about how far she can see, on the Misty's View tile")
+        case .endOfStreetFuzzy: String(localized: "The end of the street looks fuzzy", comment: "Misty's line about how far she can see, on the Misty's View tile")
+        case .pastTheGarden: String(localized: "Misty can't see past the garden", comment: "Misty's line about how far she can see, on the Misty's View tile")
+        case .streetlightsFuzzy: String(localized: "The streetlights look fuzzy", comment: "Misty's line about the view at night, on the Misty's View tile")
+        case .stars: String(localized: "Misty can see the stars", comment: "Misty's line about the view at night, on the Misty's View tile")
+        case .fewStars: String(localized: "Misty can spot a few stars", comment: "Misty's line about the view at night, on the Misty's View tile")
+        default: String(localized: "No stars for Misty tonight", comment: "Misty's line about the view at night, on the Misty's View tile")
         }
     }
 
@@ -158,7 +134,7 @@ enum TodayDetails {
     /// `pavementOK` is pavement that's fine while the air itself is too hot or too cold for the pets,
     /// so the tile doesn't call it "Safe for paws" beside a walk card saying the opposite. It's still
     /// green: the walk card's caption ("Too cold for a long walk.") puts the problem in the air.
-    enum PavementBand: Equatable {
+    enum PavementBand: Equatable, SharedEnumMirror {
         case dangerous, tooHot, warm, safe, pavementOK, freezing, icy
 
         var line: String {
@@ -175,18 +151,12 @@ enum TodayDetails {
 
         /// Which of the Paw Check tile's five paws this is, 0 (icy) to 4 (dangerous). Icy and below
         /// freezing share the first, safe and fine underfoot the second.
-        var pawScaleStep: Int {
-            switch self {
-            case .freezing, .icy: 0
-            case .safe, .pavementOK: 1
-            case .warm: 2
-            case .tooHot: 3
-            case .dangerous: 4
-            }
-        }
+        var pawScaleStep: Int { Int(shared.pawScaleStep) }
+
+        var shared: Shared.PavementBand { Shared.PavementBand.entries[ordinal] }
     }
 
-    /// Below freezing it's only `.icy` after rain or snow (`groundWet`); dry, it's just cold.
+    /// The shared `pavementBand`: below freezing it's only `.icy` after rain or snow (`groundWet`).
     /// `feelsLikeC` is the air's feels-like temperature, compared with the pets' hot and cold limits.
     static func pavementBand(
         pavementC: Double,
@@ -194,18 +164,18 @@ enum TodayDetails {
         feelsLikeC: Double,
         thresholds: PetWeatherThresholds
     ) -> PavementBand {
-        if pavementC >= thresholds.dangerousPavementC { return .dangerous }
-        if pavementC >= thresholds.hotPavementC { return .tooHot }
-        if pavementC >= thresholds.warmPavementC { return .warm }
-        if pavementC < thresholds.icyPavementC { return groundWet ? .icy : .freezing }
-        if feelsLikeC >= thresholds.petHotC || feelsLikeC <= thresholds.petColdC { return .pavementOK }
-        return .safe
+        PavementBand(ordinal: TodayDetailsKt.pavementBand(
+            pavementC: pavementC,
+            groundWet: groundWet,
+            feelsLikeC: feelsLikeC,
+            thresholds: thresholds.shared
+        ).ordinal)
     }
 
     /// The Feels Like tile's band, from the Remote Config limits behind the pets' moods and the walk
     /// advice: Hot and Cold where the pets are hot and cold, Mild across the walk comfort range, and
     /// Chilly and Warm between.
-    enum FeelsLikeBand: Int, CaseIterable, Equatable {
+    enum FeelsLikeBand: Int, Equatable, SharedEnumMirror {
         case cold, chilly, mild, warm, hot
 
         var name: String {
@@ -219,51 +189,30 @@ enum TodayDetails {
         }
     }
 
+    /// The shared `feelsLikeBand`.
     static func feelsLikeBand(feelsLikeC: Double, thresholds: PetWeatherThresholds) -> FeelsLikeBand {
-        if feelsLikeC >= thresholds.petHotC { return .hot }
-        if feelsLikeC <= thresholds.petColdC { return .cold }
-        if feelsLikeC < thresholds.comfortC.lowerBound { return .chilly }
-        if feelsLikeC <= thresholds.comfortC.upperBound { return .mild }
-        return .warm
+        FeelsLikeBand(ordinal: TodayDetailsKt.feelsLikeBand(feelsLikeC: feelsLikeC, thresholds: thresholds.shared).ordinal)
     }
 
-    /// How far the Cold and Hot bands reach past the pets' limits on the Feels Like bar.
-    static let feelsLikeEndBandC = 10.0
-
     /// Where the Feels Like bar's mark sits, 0 to 1: five bands of equal width, with the reading
-    /// placed within its own. The end bands reach `feelsLikeEndBandC` past the pets' limits (-10 and
-    /// 40 C with the standard thresholds), and the mark stays at the end beyond them.
+    /// placed within its own. The shared `feelsLikeBarPosition`.
     static func feelsLikeBarPosition(feelsLikeC: Double, thresholds: PetWeatherThresholds) -> Double {
-        let band = feelsLikeBand(feelsLikeC: feelsLikeC, thresholds: thresholds)
-        // Remote Config validates each limit, but the comfort range may still reach past the pets'
-        // limits, so its edges are kept between them.
-        let cold = thresholds.petColdC
-        let hot = max(thresholds.petHotC, cold)
-        let comfortLow = min(max(thresholds.comfortC.lowerBound, cold), hot)
-        let comfortHigh = min(max(thresholds.comfortC.upperBound, comfortLow), hot)
-        let (low, high): (Double, Double) = switch band {
-        case .cold: (cold - feelsLikeEndBandC, cold)
-        case .chilly: (cold, comfortLow)
-        case .mild: (comfortLow, comfortHigh)
-        case .warm: (comfortHigh, hot)
-        case .hot: (hot, hot + feelsLikeEndBandC)
-        }
-        let within = high > low ? min(max((feelsLikeC - low) / (high - low), 0), 1) : 0.5
-        return (Double(band.rawValue) + within) / Double(FeelsLikeBand.allCases.count)
+        TodayDetailsKt.feelsLikeBarPosition(feelsLikeC: feelsLikeC, thresholds: thresholds.shared)
     }
 
     /// The Feels Like tile's last line: how far it feels from the actual temperature, from the two
-    /// as shown (whole degrees), so it agrees with the hero. A degree or less either way is the same.
-    /// No unit: the number above carries it, and the line has to fit beside a half-width tile's edge.
+    /// as shown (the shared `feelsLikeGap`). They're rounded here as `WeatherFormatting.temperature`
+    /// shows them (a half away from zero, so -23.5 is -24), so the line agrees with the hero. No
+    /// unit: the number above carries it.
     static func feelsLikeGap(feelsLike: Double, temperature: Double) -> String {
-        let gap = Int(feelsLike.rounded()) - Int(temperature.rounded())
-        if abs(gap) <= 1 { return String(localized: "Same as it is", comment: "Feels Like tile: how far it feels from the actual temperature") }
+        let gap = Int(TodayDetailsKt.feelsLikeGap(feelsLike: feelsLike.rounded(), temperature: temperature.rounded()))
+        if gap == 0 { return String(localized: "Same as it is", comment: "Feels Like tile: how far it feels from the actual temperature") }
         return gap > 0 ? String(localized: "\(gap)° warmer than it is", comment: "Feels Like tile: how far it feels from the actual temperature") : String(localized: "\(-gap)° cooler than it is", comment: "Feels Like tile: how far it feels from the actual temperature")
     }
 
     /// Joins each number to its unit with a no-break space, so large text never leaves "°F", "mph" or
     /// "PM" stranded on a line of its own. The time formatter's narrow no-break space before AM/PM is
-    /// replaced too, since SwiftUI still wraps at it.
+    /// replaced too, since SwiftUI still wraps at it. `\d` matches any digit the phone writes.
     static func keepUnitsTogether(_ text: String) -> String {
         text.replacing(/(\d)[ \u{202F}](?=°|%|mph\b|m\/s|km\b|mi\b|m\b|AM\b|PM\b)/) { "\($0.1)\u{00A0}" }
     }
@@ -274,30 +223,21 @@ enum TodayDetails {
 
     /// The compass point a wind comes from, as a word, for VoiceOver.
     static func spokenCompassPoint(_ deg: Int) -> String {
-        spokenCompassPoints[((deg + 22) / 45) % 8]
+        spokenCompassPoints[Int(DisplayedKt.windDirectionIndex(deg: Int32(clamping: deg)))]
     }
 
     /// The Fluff Factor tile's bands. Misty's fur goes from sleek to full floof, with static sparks
     /// in dry air. Same bands as Android's `FluffLevel`.
-    enum FluffLevel: Int, CaseIterable, Equatable {
+    enum FluffLevel: Int, Equatable, SharedEnumMirror {
         case dry, comfy, sticky, muggy, soupy
     }
 
-    /// Mugginess goes by the dew point (humidity alone rises and falls with the temperature): sticky
-    /// from 16 °C (61 °F), muggy from 18 °C (64 °F), soupy from 21 °C (70 °F). Below that, the air
-    /// is dry under 35% humidity, when fur crackles with static, and comfy otherwise (cool, damp air
-    /// included). No dew point means 0% humidity.
+    /// Mugginess goes by the dew point: sticky from 16 °C (61 °F), muggy from 18 °C (64 °F), soupy
+    /// from 21 °C (70 °F); below that, dry under 35% humidity and comfy otherwise. The shared
+    /// `fluffLevel`.
     static func fluffLevel(dewPointC: Double?, humidityPercent: Int) -> FluffLevel {
-        guard let dewPointC else { return .dry }
-        return switch dewPointC {
-        case 21...: .soupy
-        case 18...: .muggy
-        case 16...: .sticky
-        default: humidityPercent < dryBelowPercent ? .dry : .comfy
-        }
+        FluffLevel(ordinal: TodayDetailsKt.fluffLevel(dewPointC: dewPointC.kotlin, humidityPercent: Int32(clamping: humidityPercent)).ordinal)
     }
-
-    private static let dryBelowPercent = 35
 
     /// Misty's line on the Fluff Factor tile. Muggy air matters most to a dog, which cools down by
     /// panting, so with a dog that band says so.
@@ -313,32 +253,24 @@ enum TodayDetails {
 
     /// The compass point a wind comes from, for the Wind tile: "SW".
     static func compassPoint(_ deg: Int) -> String {
-        compassPoints[((deg + 22) / 45) % 8]
+        compassPoints[Int(DisplayedKt.windDirectionIndex(deg: Int32(clamping: deg)))]
     }
 
-    /// The windsock's droop below the horizontal: limp (75°) when calm, lifting steadily until it
-    /// flies straight out from a strong breeze (Beaufort 6, 10.8 m/s or 24 mph).
+    /// The windsock's droop below the horizontal: limp when calm, lifting steadily until it flies
+    /// straight out from a strong breeze. The shared `windsockDroopDegrees`.
     static func windsockDroopDegrees(speed: Double, units: WeatherUnits) -> Double {
-        let metersPerSecond = units == .imperial ? speed * metersPerSecondPerMph : speed
-        return windsockLimpDegrees * (1 - min(max(metersPerSecond / windsockStraightMetersPerSecond, 0), 1))
+        TodayDetailsKt.windsockDroopDegrees(speed: speed, units: units.shared)
     }
-
-    static let windsockLimpDegrees = 75.0
-    private static let windsockStraightMetersPerSecond = 10.8
-
-    /// Gusts are mentioned when they're at least this much stronger than the wind (5 mph).
-    private static let gustGapMetersPerSecond = 2.2
 
     /// The Wind tile's note, with what VoiceOver says. The windsock shows how strong the wind is, so
     /// the note gives where it comes from, and gusts that stand out: "From the SW, gusts 24".
     static func windNote(speed: Double, deg: Int, gust: Double?, units: WeatherUnits) -> (text: String, spoken: String) {
         let force = windForce(speed: speed, units: units)
         if force == 0 || WeatherFormatting.isCalm(speed, units: units) { return (String(localized: "Calm", comment: "Beaufort wind force name on the Wind tile, also its note when there is no wind"), String(localized: "Calm", comment: "Beaufort wind force name on the Wind tile, also its note when there is no wind")) }
-        let toMetersPerSecond = units == .imperial ? metersPerSecondPerMph : 1
         let point = compassPoint(deg)
         let spokenPoint = spokenCompassPoint(deg)
         let forceName = windForceNames[force].lowercased()
-        if let gust, (gust - speed) * toMetersPerSecond >= gustGapMetersPerSecond {
+        if let gust = TodayDetailsKt.gustWorthMentioning(speed: speed, gust: gust.kotlin, units: units.shared)?.doubleValue {
             let formatted = WeatherFormatting.wind(gust, units: units)
             let gustNumber = formatted.split(separator: " ").first.map(String.init) ?? formatted
             return (
@@ -352,13 +284,9 @@ enum TodayDetails {
         )
     }
 
-    /// Dew point in Celsius (Magnus formula); nil when the humidity is 0, where it's undefined.
+    /// Dew point in Celsius (Magnus formula); nil when the humidity is 0. The shared `dewPointC`.
     static func dewPointC(temperatureC: Double, humidityPercent: Int) -> Double? {
-        guard humidityPercent > 0 else { return nil }
-        let a = 17.62
-        let b = 243.12
-        let gamma = log(Double(min(humidityPercent, 100)) / 100) + a * temperatureC / (b + temperatureC)
-        return b * gamma / (a - gamma)
+        TodayDetailsKt.dewPointC(temperatureC: temperatureC, humidityPercent: Int32(clamping: humidityPercent))?.doubleValue
     }
 
     /// The Beaufort scale's names, which the Wind tile shows under the speed.
@@ -367,14 +295,9 @@ enum TodayDetails {
         String(localized: "Near gale", comment: "Beaufort wind force name on the Wind tile"), String(localized: "Gale", comment: "Beaufort wind force name on the Wind tile"), String(localized: "Strong gale", comment: "Beaufort wind force name on the Wind tile"), String(localized: "Storm", comment: "Beaufort wind force name on the Wind tile"), String(localized: "Violent storm", comment: "Beaufort wind force name on the Wind tile"), String(localized: "Hurricane force", comment: "Beaufort wind force name on the Wind tile"),
     ]
 
-    /// The WMO upper bounds of each force, in m/s.
-    private static let beaufortUpperBounds = [0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7]
-    static let metersPerSecondPerMph = 0.44704
-
-    /// 0 (calm) to 12 (hurricane force).
+    /// 0 (calm) to 12 (hurricane force): the shared `windForce`.
     static func windForce(speed: Double, units: WeatherUnits) -> Int {
-        let metersPerSecond = units == .imperial ? speed * metersPerSecondPerMph : speed
-        return beaufortUpperBounds.firstIndex { metersPerSecond < $0 } ?? beaufortUpperBounds.count
+        Int(TodayDetailsKt.windForce(speed: speed, units: units.shared).ordinal)
     }
 
     /// Where the day is between sunrise and sunset, for the Daylight tile's arc.
@@ -385,10 +308,13 @@ enum TodayDetails {
         case afterSunset
     }
 
+    /// The shared `daylight`.
     static func daylight(now: Int, sunrise: Int, sunset: Int) -> Daylight {
-        if now < sunrise { return .beforeSunrise(secondsUntil: sunrise - now) }
-        if now >= sunset || sunset <= sunrise { return .afterSunset }
-        return .daytime(secondsLeft: sunset - now, fraction: Double(now - sunrise) / Double(sunset - sunrise))
+        switch TodayDetailsKt.daylight(nowEpochSeconds: Int64(now), sunriseEpochSeconds: Int64(sunrise), sunsetEpochSeconds: Int64(sunset)) {
+        case let before as DaylightBeforeSunrise: .beforeSunrise(secondsUntil: Int(before.secondsUntil))
+        case let day as DaylightDaytime: .daytime(secondsLeft: Int(day.secondsLeft), fraction: Double(day.fraction))
+        default: .afterSunset
+        }
     }
 
     /// "2 h 15 min", "2 h" or "45 min".
@@ -401,17 +327,27 @@ enum TodayDetails {
         return String(localized: "\(hours) h \(minutes) min", comment: "Duration in hours and minutes, abbreviated")
     }
 
-    /// Today's high and low for the hero. OpenWeather's current reading has its own min and max,
-    /// but they're the spread across nearby stations right now, not the day's, so today's forecast
-    /// is used whenever there is one, widened to take in the temperature now.
+    /// Today's high and low for the hero: today's forecast, widened to take in the temperature now,
+    /// or the reading's own min and max (the spread across nearby stations, not the day's) until
+    /// today's forecast is in. The shared `todayHighLow`.
     static func highLow(current: CurrentWeather, today: DayForecast?) -> (high: Double, low: Double) {
-        guard let today else { return (current.tempMax, current.tempMin) }
-        return highLow(temperature: current.temperature, today: today)
+        highLow(ForecastDaysKt.todayHighLow(weather: current.shared, today: today?.shared))
     }
 
-    /// `today`'s forecast high and low, widened to take in `temperature` (the temperature now, or
-    /// at the hour a briefing is for). The hero and the morning briefing both give these.
+    /// `today`'s forecast high and low, widened to take in `temperature` (at the hour a briefing is
+    /// for). The hero and the morning briefing both give these.
     static func highLow(temperature: Double, today: DayForecast) -> (high: Double, low: Double) {
-        (max(today.tempMax, temperature), min(today.tempMin, temperature))
+        let reading = Shared.CurrentWeather(
+            cityName: "", conditionMain: today.conditionMain, description: today.description, iconCode: today.iconCode,
+            temperature: temperature, feelsLike: temperature, tempMin: today.tempMin, tempMax: today.tempMax,
+            humidityPercent: 0, pressureHpa: 0, windSpeed: 0, windDeg: 0, visibilityMeters: nil, cloudPercent: 0,
+            units: today.units.shared, sunriseEpoch: nil, sunsetEpoch: nil, utcOffsetSeconds: nil,
+            observedAtEpochSeconds: nil, windGust: nil
+        )
+        return highLow(ForecastDaysKt.todayHighLow(weather: reading, today: today.shared))
+    }
+
+    private static func highLow(_ pair: KotlinPair<KotlinDouble, KotlinDouble>) -> (high: Double, low: Double) {
+        (pair.first?.doubleValue ?? 0, pair.second?.doubleValue ?? 0)
     }
 }

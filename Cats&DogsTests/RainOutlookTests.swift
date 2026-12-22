@@ -25,41 +25,9 @@ final class RainOutlookTests: XCTestCase {
         hours: Int = 10,
         minChance: Int = 20,
         units: WeatherUnits = .metric,
-        nextRainLine: String? = nil
+        nextRain: NextRain? = nil
     ) -> RainOutlook? {
-        RainOutlook.from(slots, enabled: enabled, hours: hours, minChance: minChance, units: units, nextRainLine: nextRainLine)
-    }
-
-    // MARK: - When it shows
-
-    func testHiddenWhenNoHourReachesTheMinimumChance() {
-        XCTAssertNil(outlook(slots([10, 14, 5, 0, 0, 0, 0, 0, 0, 0])))
-        XCTAssertNotNil(outlook(slots([10, 20, 5, 0, 0, 0, 0, 0, 0, 0])))
-        XCTAssertNil(outlook(slots([10, 20, 5]), minChance: 21))
-    }
-
-    func testHiddenWhenSwitchedOff() {
-        XCTAssertNil(outlook(slots([80, 90, 70]), enabled: false))
-    }
-
-    func testHiddenWithNoHours() {
-        XCTAssertNil(outlook([]))
-    }
-
-    func testOnlyTheChartedHoursCount() {
-        // Rain in the 11th hour doesn't show a 10-hour chart, but does an 11-hour one.
-        let chances = Array(repeating: 0, count: 10) + [80]
-
-        XCTAssertNil(outlook(slots(chances), hours: 10))
-        XCTAssertEqual(outlook(slots(chances), hours: 11)?.bars.count, 11)
-    }
-
-    func testTheChartCoversTheRemoteConfigHoursOrAsManyAsThereAre() {
-        let day = slots(Array(repeating: 40, count: 24))
-
-        XCTAssertEqual(outlook(day, hours: 6)?.bars.map(\.hour), ["3 PM", "4 PM", "5 PM", "6 PM", "7 PM", "8 PM"])
-        XCTAssertEqual(outlook(day, hours: 12)?.bars.count, 12)
-        XCTAssertEqual(outlook(slots([40, 40, 40]), hours: 10)?.bars.count, 3)
+        RainOutlook.from(slots, enabled: enabled, hours: hours, minChance: minChance, units: units, nextRain: nextRain, timeZone: TimeZone(identifier: "UTC")!)
     }
 
     // MARK: - Headline
@@ -74,53 +42,15 @@ final class RainOutlookTests: XCTestCase {
         XCTAssertEqual(outlook(slots([20, 60, 30]))?.headline, "Rain likely around 4 PM")
     }
 
-    func testLikelyStartsWhereTheWalkCardsRainDoesSoFiftyIsOnlyAChance() {
-        XCTAssertEqual(RainOutlook.likelyChance, 60)
-        XCTAssertEqual(RainOutlook.likelyChance, WalkAdvisor.likelyRainChance)
-        XCTAssertEqual(outlook(slots([50, 40, 20]))?.headline, "A chance of rain now")
-        XCTAssertEqual(outlook(slots([20, 50, 30]))?.headline, "A chance of rain around 4 PM")
-    }
-
     func testAChanceOfRainBelowSixty() {
         XCTAssertEqual(outlook(slots([40, 30, 20]))?.headline, "A chance of rain now")
         XCTAssertEqual(outlook(slots([30, 54, 20]))?.headline, "A chance of rain around 4 PM")
     }
 
     func testTheNextRainLineBecomesTheHeadline() {
-        let shown = outlook(slots([20, 40, 70]), nextRainLine: "Rain starting around 3:15 PM")
+        let shown = outlook(slots([20, 40, 70]), nextRain: .starting(epochSeconds: fixtureDayStart + 15 * 3600 + 900, snow: false))
 
-        XCTAssertEqual(shown?.headline, "Rain starting around 3:15 PM")
-    }
-
-    // MARK: - The chance as the hourly strip shows it
-
-    func testTheMinimumChanceWeighsTheChanceAsShown() {
-        // 25% shows as 30%, so it reaches a 30% minimum; 24% shows as 20% and doesn't.
-        XCTAssertNotNil(outlook(slots([25, 0, 0]), minChance: 30))
-        XCTAssertNil(outlook(slots([24, 0, 0]), minChance: 30))
-        XCTAssertEqual(outlook(slots([60, 25, 24]), minChance: 30)?.detail, "Drying out after 4 PM.")
-    }
-
-    func testRainIsLikelyAtTheChanceAsShown() {
-        // 55% shows as 60%; 54% shows as 50%.
-        XCTAssertEqual(outlook(slots([20, 55, 30]))?.headline, "Rain likely around 4 PM")
-        XCTAssertEqual(outlook(slots([20, 54, 30]))?.headline, "A chance of rain around 4 PM")
-    }
-
-    func testThePeakIsTheFirstHourAtTheHighestChanceAsShown() {
-        // 65% and 70% both show as 70%, so the earlier hour is the peak.
-        XCTAssertEqual(outlook(slots([20, 65, 70]))?.headline, "Rain likely around 4 PM")
-    }
-
-    func testABarShowsTheChanceAsTheHourlyStripDoes() {
-        let bars = outlook(slots([55, 5, 100, 94], mm: [2.46, nil, nil, nil]))?.bars
-
-        XCTAssertEqual(bars?.map(\.chance), [60, 0, 100, 90])
-        XCTAssertEqual(bars?.first?.label, "3 PM · 60% · 2.5 mm")
-        XCTAssertEqual(bars?.first?.accessibilityLabel, "3 PM, 60% chance of rain, about 2.5 mm")
-        XCTAssertEqual(bars?[1].label, "4 PM · 0%")
-        // The amount is the forecast's, unrounded.
-        XCTAssertEqual(bars?.first?.amountMm, 2.46)
+        XCTAssertEqual(shown?.headline.replacingOccurrences(of: "\u{202F}", with: " "), "Rain starting around 3:15 PM")
     }
 
     // MARK: - Detail
@@ -140,16 +70,6 @@ final class RainOutlookTests: XCTestCase {
         let shown = outlook(slots([60, 40, 10], mm: [1.2, 1.3, nil]))
 
         XCTAssertEqual(shown?.detail, "Drying out after 4 PM. About 2.5 mm in all.")
-    }
-
-    func testOnlyTheChartedHoursAmountsAreAdded() {
-        let shown = outlook(slots([60, 40, 10, 0, 0, 0, 0], mm: [1, 1, 0, 0, 0, 0, 5]), hours: 6)
-
-        XCTAssertEqual(shown?.detail, "Drying out after 4 PM. About 2.0 mm in all.")
-    }
-
-    func testNoAmountSentenceWhenTheAmountsAreUnknown() {
-        XCTAssertEqual(outlook(slots([60, 40, 10]))?.detail, "Drying out after 4 PM.")
     }
 
     func testMetricAmountFromHalfAMillimetreWithOneDecimalBelowTen() {

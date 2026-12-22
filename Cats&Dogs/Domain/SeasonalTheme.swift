@@ -1,12 +1,13 @@
 import Foundation
+@preconcurrency import SunnyMistyRules
 
 /// A look for a day or a stretch of days: the pets' props, the hero card's colours and caption, and
-/// a warmer tint on the cards below. Themes are data, not code: the app ships them in
-/// SeasonalThemes.json and Remote Config's `seasonal_themes` can replace the whole list, so a new
-/// theme (Easter, say) needs no app update as long as it uses decorations the app can draw.
+/// a warmer tint on the cards below. Themes are data, not code: the shared module ships the built-in
+/// list (`SeasonalThemes.BUILT_IN_JSON`) and Remote Config's `seasonal_themes` can replace the whole
+/// list, so a new theme needs no app update as long as it uses decorations the app can draw.
 /// `seasonal_themes_enabled` switches them all off. Today's theme comes from the city's own date,
-/// so it ends by itself when its day does. Same format and rules as Android's `SeasonalTheme`.
-struct SeasonalTheme: Decodable, Equatable, Identifiable {
+/// so it ends by itself when its day does. The shared `SeasonalTheme`, which parses and dates them.
+struct SeasonalTheme: Equatable, Identifiable {
     /// Stable, lowercase ("halloween"); the debug override refers to it.
     let id: String
     let dates: DateRule
@@ -16,7 +17,7 @@ struct SeasonalTheme: Decodable, Equatable, Identifiable {
     /// shows its colours and captions here.
     let decorations: Set<SceneDecoration>
 
-    struct Colors: Decodable, Equatable {
+    struct Colors: Equatable {
         let heroDay: HexColor
         let heroNight: HexColor
         let inkDay: HexColor
@@ -25,106 +26,22 @@ struct SeasonalTheme: Decodable, Equatable, Identifiable {
         let cardLight: HexColor
         let cardDark: HexColor
         /// Each tile's icon and label ("Feels like"), in place of the brand blue. Optional: without
-        /// them the tiles keep the brand colour. `accentLight` and `accentDark`, which coloured the
-        /// old section headers, are ignored if a theme still has them.
+        /// them the tiles keep the brand colour.
         let tileHeaderLight: HexColor?
         let tileHeaderDark: HexColor?
     }
 
-    struct Captions: Decodable, Equatable {
+    struct Captions: Equatable {
         let day: [String]
         let night: [String]
-
-        init(day: [String], night: [String]) {
-            self.day = day
-            self.night = night
-        }
-
-        /// Either list can be left out, as on Android: a theme with captions for only the day (or
-        /// only the night) mustn't make the whole Remote Config list unreadable.
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            day = try c.decodeIfPresent([String].self, forKey: .day) ?? []
-            night = try c.decodeIfPresent([String].self, forKey: .night) ?? []
-        }
-
-        private enum CodingKeys: String, CodingKey { case day, night }
     }
 
-    /// When a theme applies, in the city's own calendar. JSON: `{"type": "fixed", "month": 10,
-    /// "day": 31}`, `{"type": "range", "from": [12, 24], "through": [1, 1]}` or
-    /// `{"type": "nthWeekday", "month": 11, "weekday": 5, "n": 4}` (Thanksgiving; weekday 1 is
-    /// Sunday, n -1 is the last).
-    enum DateRule: Decodable, Equatable {
+    /// When a theme applies, in the city's own calendar: a fixed day, a range (both ends included,
+    /// may cross New Year) or the nth weekday of a month (weekday 1 is Sunday, n -1 is the last).
+    enum DateRule: Equatable {
         case fixed(month: Int, day: Int)
-        /// Both ends included; may cross New Year.
         case range(fromMonth: Int, fromDay: Int, throughMonth: Int, throughDay: Int)
         case nthWeekday(month: Int, weekday: Int, n: Int)
-
-        private enum CodingKeys: String, CodingKey { case type, month, day, from, through, weekday, n }
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            switch try c.decode(String.self, forKey: .type) {
-            case "fixed":
-                self = try .fixed(month: c.decode(Int.self, forKey: .month), day: c.decode(Int.self, forKey: .day))
-            case "range":
-                let from = try c.decode([Int].self, forKey: .from)
-                let through = try c.decode([Int].self, forKey: .through)
-                guard from.count == 2, through.count == 2 else {
-                    throw DecodingError.dataCorruptedError(forKey: .from, in: c, debugDescription: "[month, day]")
-                }
-                self = .range(fromMonth: from[0], fromDay: from[1], throughMonth: through[0], throughDay: through[1])
-            case "nthWeekday":
-                self = try .nthWeekday(
-                    month: c.decode(Int.self, forKey: .month),
-                    weekday: c.decode(Int.self, forKey: .weekday),
-                    n: c.decode(Int.self, forKey: .n)
-                )
-            case let other:
-                throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "Unknown rule \(other)")
-            }
-        }
-
-        func contains(_ date: Date, in calendar: Calendar) -> Bool {
-            let parts = calendar.dateComponents([.month, .day, .weekday], from: date)
-            guard let month = parts.month, let day = parts.day else { return false }
-            switch self {
-            case let .fixed(m, d):
-                return month == m && day == d
-            case let .range(fromMonth, fromDay, throughMonth, throughDay):
-                let today = month * 100 + day
-                let start = fromMonth * 100 + fromDay
-                let end = throughMonth * 100 + throughDay
-                return start <= end ? (start ... end).contains(today) : today >= start || today <= end
-            case let .nthWeekday(m, weekday, n):
-                guard month == m, parts.weekday == weekday else { return false }
-                if n > 0 { return (day - 1) / 7 + 1 == n }
-                // The last one: a week later is next month.
-                let days = calendar.range(of: .day, in: .month, for: date)?.count ?? 31
-                return day + 7 > days
-            }
-        }
-    }
-
-    private enum CodingKeys: String, CodingKey { case id, dates, colors, captions, decorations }
-
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(String.self, forKey: .id)
-        dates = try c.decode(DateRule.self, forKey: .dates)
-        colors = try c.decode(Colors.self, forKey: .colors)
-        captions = try c.decodeIfPresent(Captions.self, forKey: .captions) ?? Captions(day: [], night: [])
-        let names = try c.decodeIfPresent([String].self, forKey: .decorations) ?? []
-        decorations = Set(names.compactMap(SceneDecoration.init(rawValue:)))
-    }
-
-    init(id: String, dates: DateRule, colors: Colors, captions: Captions, decorations: Set<SceneDecoration>) {
-        self.id = id
-        self.dates = dates
-        self.colors = colors
-        self.captions = captions
-        self.decorations = decorations
     }
 
     #if DEBUG
@@ -140,20 +57,18 @@ struct SeasonalTheme: Decodable, Equatable, Identifiable {
     }
     #endif
 
-    /// One caption per day, picked by the city's date; nil when the theme has none, so the
-    /// weather's own caption shows.
-    func caption(night: Bool, on date: Date, calendar: Calendar) -> String? {
-        let options = night ? captions.night : captions.day
-        guard !options.isEmpty else { return nil }
-        let day = calendar.ordinality(of: .day, in: .year, for: date) ?? 0
-        return options[day % options.count]
+    /// One caption per day, picked by the city's date: the night one from sunset on the theme's day,
+    /// the day one before, and the day one from midnight to sunrise (still the day's start). Nil when
+    /// the theme has none, so the weather's own caption shows. The shared `captionAt`.
+    func caption(dark: Bool, at now: Date, timeZone: TimeZone) -> String? {
+        shared.captionAt(dark: dark, local: LocalTimeKt.localDateTime(epochSeconds: Shared.epoch(now), utcOffsetSeconds: Shared.offset(timeZone, at: now)))
     }
-
 }
 
 /// The extras a theme can ask the pet scene for. Adding one means drawing it in `PetScene` (and
-/// Android's); a theme naming one this version doesn't know just goes without it.
-enum SceneDecoration: String, CaseIterable, Decodable {
+/// Android's) and adding it to the shared `SceneDecoration`; a theme naming one this version doesn't
+/// know just goes without it.
+enum SceneDecoration: SharedEnumMirror {
     /// Bats by day; bats and stars after dark.
     case bats
     /// Misty's witch hat, by day. It takes the place of anything the weather puts on Misty's head.
@@ -166,54 +81,103 @@ enum SceneDecoration: String, CaseIterable, Decodable {
     case autumnLeaves
     /// A pie on the ground on Misty's side, steaming by day.
     case pie
+
+    var shared: Shared.SceneDecoration { Shared.SceneDecoration.entries[ordinal] }
 }
 
-/// "#F5A94E" in JSON.
-struct HexColor: Decodable, Equatable {
+/// 0xRRGGBB, "#F5A94E" in JSON.
+struct HexColor: Equatable {
     let rgb: UInt32
-
-    init(from decoder: Decoder) throws {
-        let text = try decoder.singleValueContainer().decode(String.self)
-        let digits = text.hasPrefix("#") ? String(text.dropFirst()) : text
-        guard digits.count == 6, let value = UInt32(digits, radix: 16) else {
-            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not #RRGGBB: \(text)"))
-        }
-        rgb = value
-    }
 }
 
 enum SeasonalThemes {
-    /// The list shipped in the app, used until Remote Config has a valid one of its own.
-    static let builtIn: [SeasonalTheme] = {
-        guard let url = Bundle.main.url(forResource: "SeasonalThemes", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { return [] }
-        return parse(data) ?? []
-    }()
+    /// The list the shared module ships, used until Remote Config has a valid one of its own.
+    static let builtIn: [SeasonalTheme] = parse(SunnyMistyRules.SeasonalThemes.shared.BUILT_IN_JSON) ?? []
 
-    /// The themes this version can read: one with a date rule, colour or field it doesn't know is
-    /// skipped, so a theme written for a newer version doesn't take the others with it. Nil when the
-    /// JSON isn't a list, or none of its themes can be read, so a bad Remote Config value falls back
-    /// to the built-in list rather than switching every theme off. Same rule as Android's.
-    static func parse(_ data: Data) -> [SeasonalTheme]? {
-        guard let entries = try? JSONDecoder().decode([Entry].self, from: data) else { return nil }
-        let themes = entries.compactMap(\.theme)
-        return themes.isEmpty && !entries.isEmpty ? nil : themes
-    }
-
-    /// One theme in the list, or nil when this version can't read it.
-    private struct Entry: Decodable {
-        let theme: SeasonalTheme?
-
-        init(from decoder: Decoder) throws {
-            theme = try? SeasonalTheme(from: decoder)
-        }
+    /// The themes this version can read, skipping any it can't; nil when the JSON isn't a list, or
+    /// none of its themes can be read, so a bad Remote Config value falls back to the built-in list.
+    /// The shared `SeasonalThemes.parse`.
+    static func parse(_ json: String) -> [SeasonalTheme]? {
+        SunnyMistyRules.SeasonalThemes.shared.parse(text: json)?.map(SeasonalTheme.init)
     }
 
     /// Today's theme in the city's own calendar; nil on an ordinary day. When two cover the same
-    /// day, the earlier in the list wins.
+    /// day, the earlier in the list wins. The shared `SeasonalThemes.themeOn`.
     static func theme(on date: Date, timeZone: TimeZone, in themes: [SeasonalTheme]) -> SeasonalTheme? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        return themes.first { $0.dates.contains(date, in: calendar) }
+        let shared = themes.map(\.shared)
+        let theme = SunnyMistyRules.SeasonalThemes.shared.themeOn(
+            epochSeconds: Shared.epoch(date),
+            utcOffsetSeconds: Shared.offset(timeZone, at: date),
+            themes: shared
+        )
+        return theme.flatMap { theme in shared.firstIndex { $0 === theme }.map { themes[$0] } }
+    }
+}
+
+// MARK: - To and from the shared types
+
+extension SeasonalTheme {
+    init(_ theme: Shared.SeasonalTheme) {
+        let colors = theme.colors
+        func hex(_ value: Int32) -> HexColor { HexColor(rgb: UInt32(bitPattern: value)) }
+        self.init(
+            id: theme.id,
+            dates: DateRule(theme.dates),
+            colors: Colors(
+                heroDay: hex(colors.heroDay),
+                heroNight: hex(colors.heroNight),
+                inkDay: hex(colors.inkDay),
+                inkNight: hex(colors.inkNight),
+                cardLight: hex(colors.cardLight),
+                cardDark: hex(colors.cardDark),
+                tileHeaderLight: colors.tileHeaderLight.map { hex($0.int32Value) },
+                tileHeaderDark: colors.tileHeaderDark.map { hex($0.int32Value) }
+            ),
+            captions: Captions(day: theme.captions.day, night: theme.captions.night),
+            decorations: Set(theme.decorations.map { SceneDecoration(ordinal: $0.ordinal) })
+        )
+    }
+
+    var shared: Shared.SeasonalTheme {
+        func int(_ hex: HexColor) -> Int32 { Int32(bitPattern: hex.rgb) }
+        return Shared.SeasonalTheme(
+            id: id,
+            dates: dates.shared,
+            colors: Shared.SeasonalTheme.Colors(
+                heroDay: int(colors.heroDay),
+                heroNight: int(colors.heroNight),
+                inkDay: int(colors.inkDay),
+                inkNight: int(colors.inkNight),
+                cardLight: int(colors.cardLight),
+                cardDark: int(colors.cardDark),
+                tileHeaderLight: colors.tileHeaderLight.map { KotlinInt(value: int($0)) },
+                tileHeaderDark: colors.tileHeaderDark.map { KotlinInt(value: int($0)) }
+            ),
+            captions: Shared.SeasonalTheme.Captions(day: captions.day, night: captions.night),
+            decorations: Set(decorations.map(\.shared))
+        )
+    }
+}
+
+extension SeasonalTheme.DateRule {
+    init(_ rule: any SunnyMistyRules.DateRule) {
+        switch rule {
+        case let range as DateRuleRange:
+            self = .range(fromMonth: Int(range.fromMonth), fromDay: Int(range.fromDay), throughMonth: Int(range.throughMonth), throughDay: Int(range.throughDay))
+        case let nth as DateRuleNthWeekday:
+            self = .nthWeekday(month: Int(nth.month), weekday: Int(nth.weekday), n: Int(nth.n))
+        default:
+            let fixed = rule as? DateRuleFixed
+            self = .fixed(month: Int(fixed?.month ?? 0), day: Int(fixed?.day ?? 0))
+        }
+    }
+
+    var shared: any SunnyMistyRules.DateRule {
+        switch self {
+        case let .fixed(month, day): DateRuleFixed(month: Int32(month), day: Int32(day))
+        case let .range(fromMonth, fromDay, throughMonth, throughDay):
+            DateRuleRange(fromMonth: Int32(fromMonth), fromDay: Int32(fromDay), throughMonth: Int32(throughMonth), throughDay: Int32(throughDay))
+        case let .nthWeekday(month, weekday, n): DateRuleNthWeekday(month: Int32(month), weekday: Int32(weekday), n: Int32(n))
+        }
     }
 }

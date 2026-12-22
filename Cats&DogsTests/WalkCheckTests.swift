@@ -27,108 +27,7 @@ final class WalkCheckTests: XCTestCase {
         )
     }
 
-    // MARK: - The verdict
-
-    func testAMildClearHourIsGreatWithNothingInTheWay() {
-        let result = check(slot())
-        XCTAssertEqual(result.level, .great)
-        XCTAssertNil(result.reason)
-        XCTAssertTrue(result.isWalkable)
-    }
-
-    func testWindClimbsTheScaleFromANearGaleToHurricaneForce() {
-        // Metres per second in the middle of Beaufort 7, 8, 10 and 12.
-        XCTAssertEqual(check(slot(wind: 15)).level, .wait)
-        XCTAssertEqual(check(slot(wind: 19)).level, .pottyOnly)
-        XCTAssertEqual(check(slot(wind: 26)).level, .stayIn)
-        XCTAssertEqual(check(slot(wind: 35)).level, .danger)
-        XCTAssertEqual(check(slot(wind: 35)).reason, .wind(force: 12))
-        XCTAssertEqual(check(slot(wind: 8)).level, .great)
-    }
-
-    func testAirFollowsTheRemoteConfigBandAndNamesThePollutant() {
-        XCTAssertEqual(check(slot(airBand: 1)).level, .great)
-        XCTAssertEqual(check(slot(airBand: 2)).level, .fine)
-        XCTAssertTrue(check(slot(airBand: 2)).isWalkable)
-        let smoky = check(slot(airBand: 3, pollutant: .fineParticles))
-        XCTAssertEqual(smoky.level, .pottyOnly)
-        XCTAssertEqual(smoky.reason, .air(band: 3, pollutant: .fineParticles))
-        XCTAssertEqual(check(slot(airBand: 5)).level, .stayIn)
-
-        var laxer = PetWeatherThresholds.standard
-        laxer.badAirBand = 4
-        XCTAssertEqual(check(slot(airBand: 3), thresholds: laxer).level, .fine)
-        XCTAssertEqual(check(slot(airBand: 4), thresholds: laxer).level, .pottyOnly)
-    }
-
-    func testPavementGoesFromAWaitToKeepingPetsInside() {
-        XCTAssertEqual(check(slot(pavement: 43)).level, .wait)
-        XCTAssertEqual(check(slot(pavement: 54)).level, .pottyOnly)
-        XCTAssertEqual(check(slot(pavement: 60)).level, .stayIn)
-        XCTAssertEqual(check(slot(pavement: 60)).reason, .pavement(.dangerous))
-        XCTAssertEqual(check(slot(pavement: 35)).level, .great)
-    }
-
-    func testHeatAndColdAreAWaitOutsideTheComfortRangeAndPottyBreaksPastThePetLimits() {
-        XCTAssertEqual(check(slot(), feelsLikeC: 28).level, .wait)
-        XCTAssertEqual(check(slot(), feelsLikeC: 31).level, .pottyOnly)
-        XCTAssertEqual(check(slot(), feelsLikeC: 2).level, .wait)
-        XCTAssertEqual(check(slot(), feelsLikeC: -2).level, .pottyOnly)
-        XCTAssertEqual(check(slot(), feelsLikeC: -2).reason, .cold)
-    }
-
-    func testThunderstormsNowKeepPetsInsideAndRainIsAWait() {
-        XCTAssertEqual(check(slot(), conditionNow: "Thunderstorm").level, .stayIn)
-        XCTAssertEqual(check(slot(), conditionNow: "Thunderstorm").reason, .storms(likely: true))
-        XCTAssertEqual(check(slot(), conditionNow: "Drizzle").level, .wait)
-        XCTAssertEqual(check(slot(rain: 70, icon: "11d")).level, .stayIn)
-        XCTAssertEqual(check(slot(rain: 40, icon: "11d")).level, .wait)
-    }
-
-    func testTheRainRulesReadTheChanceAsTheHourlyStripShowsIt() {
-        // 55% shows as 60%: "then rain". 54% shows as 50%: "then maybe rain".
-        XCTAssertEqual(check(slot(rain: 55, icon: "10d")).reason, .rain(likely: true))
-        XCTAssertEqual(check(slot(rain: 54, icon: "10d")).reason, .rain(likely: false))
-        XCTAssertEqual(check(slot(rain: 55, icon: "11d")).level, .stayIn)
-        XCTAssertEqual(check(slot(rain: 54, icon: "11d")).level, .wait)
-        // With the walk limit at 30: 25% shows as 30% and counts, 24% shows as 20% and doesn't.
-        XCTAssertEqual(thresholds.maxRainChance, 30)
-        XCTAssertEqual(check(slot(rain: 25, icon: "10d")).reason, .rain(likely: false))
-        XCTAssertEqual(check(slot(rain: 24, icon: "10d")).level, .great)
-        // 5% isn't shown at all: no rain, even with no walk limit.
-        var anyChance = PetWeatherThresholds.standard
-        anyChance.maxRainChance = 1
-        XCTAssertNil(check(slot(rain: 5, icon: "10d"), thresholds: anyChance).reason)
-        XCTAssertEqual(check(slot(rain: 10, icon: "10d"), thresholds: anyChance).reason, .rain(likely: false))
-    }
-
-    func testShownRainChance() {
-        XCTAssertEqual(WeatherFormatting.shownRainChance(5), 0)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(9), 0)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(24), 20)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(25), 30)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(54), 50)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(55), 60)
-        XCTAssertEqual(WeatherFormatting.shownRainChance(100), 100)
-    }
-
-    func testDarkIsAWait() {
-        XCTAssertEqual(check(slot(icon: "01n")).reason, .dark)
-        XCTAssertEqual(check(slot(), darkNow: true).level, .wait)
-    }
-
-    func testRainComesBeforeWarmPavementAtTheSameLevel() {
-        // Nairobi on 11-07: drizzle, and pavement getting hot in the sun between showers.
-        XCTAssertEqual(check(slot(pavement: 43), conditionNow: "Drizzle").reason, .rain(likely: true))
-    }
-
-    func testTheWorstFactorLeadsAndHeatComesBeforeAirBeforeCold() {
-        let result = check(slot(airBand: 3, wind: 15), feelsLikeC: 31)
-        XCTAssertEqual(result.reason, .heat)
-        XCTAssertEqual(result.air?.level, .pottyOnly)
-        XCTAssertEqual(result.factors.map(\.level), [.pottyOnly, .pottyOnly, .wait])
-        XCTAssertEqual(check(slot(airBand: 3, wind: 26)).reason, .wind(force: 10))
-    }
+    // MARK: - Words
 
     func testAirNames() {
         XCTAssertEqual(WalkReason.airName(.fineParticles), "Smoky air")
@@ -141,7 +40,7 @@ final class WalkCheckTests: XCTestCase {
     // MARK: - The walk card
 
     private func advice(_ slots: [HourlySlot], feelsLikeC: Double = 18, conditionNow: String? = nil) -> WalkAdvice? {
-        WalkAdvisor.advice(currentFeelsLikeC: feelsLikeC, upcoming: slots, conditionNow: conditionNow)
+        WalkAdvisor.advice(currentFeelsLikeC: feelsLikeC, upcoming: slots, now: noon, timeZone: utc, conditionNow: conditionNow)
     }
 
     func testTheRatingSaysWhyWhenItIsMoreThanAWait() {
@@ -322,25 +221,6 @@ final class WalkCheckTests: XCTestCase {
         XCTAssertEqual(AirQuality(index: 320, scale: .us, mainPollutant: nil).line(hasDog: true), "Stay in. Potty breaks only")
     }
 
-    // MARK: - Fixes from the 11-07 review
-
-    func testNowsWindComesFromTheCurrentReadingNotTheForecastHour() {
-        // The Wind tile shows the reading: a hurricane under a calmer hour, and calm under a gale.
-        XCTAssertEqual(check(slot(wind: 26), windForceNow: 12).level, .danger)
-        XCTAssertEqual(check(slot(wind: 19), windForceNow: 3).level, .great)
-        XCTAssertEqual(
-            WalkAdvisor.advice(currentFeelsLikeC: 18, upcoming: [slot(wind: 26)], windForceNow: 12)?.rating,
-            .danger
-        )
-    }
-
-    func testHurricaneForceGustsAreADanger() {
-        XCTAssertEqual(check(slot(wind: 19), gustForceNow: 12).level, .danger)
-        XCTAssertEqual(check(slot(wind: 19), gustForceNow: 12).reason, .wind(force: 12))
-        // Lesser gusts are left to the Wind tile.
-        XCTAssertEqual(check(slot(wind: 19), gustForceNow: 10).level, .pottyOnly)
-    }
-
     // MARK: - Warnings about later
 
     private let start = 1_762_516_800
@@ -365,83 +245,6 @@ final class WalkCheckTests: XCTestCase {
 
     private func hour(_ hours: Int, _ label: String, wind: Double = 1, rain: Int = 0, icon: String = "01d") -> HourlySlot {
         slot(label, rain: rain, icon: icon, wind: wind, epoch: start + hours * 3600)
-    }
-
-    func testHurricaneForceWindAheadIsAWarningAndLeavesNowAlone() {
-        let ahead = advice(later: [hour(1, "4 PM"), hour(3, "6 PM", wind: 35), hour(4, "7 PM", wind: 35)])
-        XCTAssertEqual(ahead?.warning, .hurricane(from: "6 PM"))
-        XCTAssertEqual(ahead?.rating, .great)
-        XCTAssertEqual(ahead?.now.level, .great)
-        XCTAssertFalse(ahead?.now.factors.contains { $0.level == .danger } ?? true)
-        XCTAssertEqual(ahead?.isDanger, true)
-        // Later today, beyond 6 hours, still counts, as the morning briefing warned of it (now is
-        // noon UTC, so 9 PM).
-        XCTAssertEqual(advice(later: [hour(9, "9 PM", wind: 35)])?.warning, .hurricane(from: "9 PM"))
-        // Tomorrow, beyond 6 hours, isn't news yet; within 6 hours it is, even after midnight.
-        XCTAssertNil(advice(later: [hour(14, "2 AM", wind: 35)])?.warning)
-        let late = start + 10 * 3600
-        let overnight = WalkAdvisor.advice(
-            currentFeelsLikeC: 18,
-            upcoming: [slot(epoch: late), slot("1 AM", wind: 35, epoch: late + 3 * 3600)],
-            now: Date(timeIntervalSince1970: TimeInterval(late)),
-            timeZone: utc
-        )
-        XCTAssertEqual(overnight?.warning, .hurricane(from: "1 AM"))
-        // An hour without a time never counts.
-        XCTAssertNil(advice(later: [slot("4 PM", wind: 35)])?.warning)
-    }
-
-    func testStormsKeepTheSixHours() {
-        XCTAssertNil(advice(later: [hour(9, "9 PM", rain: 80, icon: "11d")])?.warning)
-        XCTAssertEqual(advice(later: [hour(6, "6 PM", rain: 80, icon: "11d")])?.warning, .storms(from: "6 PM"))
-    }
-
-    func testHurricaneForceWindInTheHourUnderWaysForecastIsDangerNow() {
-        // The reading can lag a storm: a calm reading under an hour forecast at hurricane force.
-        let underWay = WalkAdvisor.advice(
-            currentFeelsLikeC: 18,
-            upcoming: [slot(wind: 35, epoch: start), hour(1, "4 PM")],
-            now: Date(timeIntervalSince1970: TimeInterval(start + 600)),
-            timeZone: utc,
-            windForceNow: 3
-        )
-        XCTAssertEqual(underWay?.rating, .danger)
-        XCTAssertNil(underWay?.warning)
-        // An hour that hasn't started yet is a warning about later, not now.
-        let next = WalkAdvisor.advice(
-            currentFeelsLikeC: 18,
-            upcoming: [slot(wind: 35, epoch: start + 600), hour(1, "4 PM")],
-            now: Date(timeIntervalSince1970: TimeInterval(start)),
-            timeZone: utc,
-            windForceNow: 3
-        )
-        XCTAssertNotEqual(next?.rating, .danger)
-    }
-
-    func testHurricaneForceWindNowGivesNoWarning() {
-        let now = advice(now: slot(wind: 35, epoch: start), later: [hour(2, "5 PM", wind: 35)])
-        XCTAssertEqual(now?.rating, .danger)
-        XCTAssertNil(now?.warning)
-        XCTAssertEqual(now?.isDanger, true)
-        // Nor storms ahead: hurricane force now already says to stay inside.
-        let stormsLater = advice(now: slot(wind: 35, epoch: start), later: [hour(1, "4 PM", rain: 80, icon: "11d")])
-        XCTAssertEqual(stormsLater?.rating, .danger)
-        XCTAssertNil(stormsLater?.warning)
-    }
-
-    func testLikelyStormsAheadAreAWarningUnlessItIsStormingNow() {
-        let storms = hour(1, "4 PM", rain: 80, icon: "11d")
-        XCTAssertEqual(advice(later: [storms])?.warning, .storms(from: "4 PM"))
-        XCTAssertEqual(advice(later: [storms])?.isDanger, false)
-        XCTAssertNil(advice(later: [storms], conditionNow: "Thunderstorm")?.warning)
-        XCTAssertNil(advice(now: slot(rain: 80, icon: "11d", epoch: start), later: [storms])?.warning)
-        // Maybe storms (a chance under 60%) aren't worth the warning.
-        XCTAssertNil(advice(later: [hour(1, "4 PM", rain: 40, icon: "11d")])?.warning)
-    }
-
-    func testHurricaneForceWindWinsOverStorms() {
-        let later = [hour(1, "4 PM", rain: 80, icon: "11d"), hour(3, "6 PM", wind: 35)]
-        XCTAssertEqual(advice(later: later)?.warning, .hurricane(from: "6 PM"))
     }
 
     func testTheCardForHurricaneForceWindNowAndAhead() {
@@ -597,14 +400,6 @@ final class WalkCheckTests: XCTestCase {
         XCTAssertEqual(WalkCardContent(advice: plain).headline, "Now is a great time")
     }
 
-    func testDrizzleNowUnderAnHourOfLikelyThunderstormsIsStorms() {
-        let result = check(slot(rain: 80, icon: "11d"), conditionNow: "Drizzle")
-        XCTAssertEqual(result.reason, .storms(likely: true))
-        XCTAssertEqual(result.level, .stayIn)
-        // A wetter forecast that's no worse leaves what's happening now.
-        XCTAssertEqual(check(slot(rain: 80, icon: "10d"), conditionNow: "Drizzle").reason, .rain(likely: true))
-    }
-
     func testWithoutADogThePavementIsNotWeighed() {
         // Dangerously hot pavement under smoky air: it leads with a dog, and isn't there without one.
         let hot = slot(pavement: 60, airBand: 3, pollutant: .fineParticles)
@@ -617,44 +412,9 @@ final class WalkCheckTests: XCTestCase {
         )
         XCTAssertEqual(PetMood.walkCaptions(check(hot), hasDog: true)?.first, "Hot pavement! Sunny's sticking to the grass today.")
         // The advice for now leaves it out too.
-        let advice = WalkAdvisor.advice(currentFeelsLikeC: 18, upcoming: [slot(pavement: 60)], hasDog: false)
+        let advice = WalkAdvisor.advice(currentFeelsLikeC: 18, upcoming: [slot(pavement: 60)], now: noon, timeZone: utc, hasDog: false)
         XCTAssertNil(advice?.now.pavement)
         XCTAssertEqual(advice?.rating, .great)
-    }
-
-    func testAirQualitySwitchedOffLeavesTheAirOut() {
-        var off = PetWeatherThresholds.standard
-        off.airQualityEnabled = false
-        let smoky = slot(airBand: 4, pollutant: .fineParticles)
-        XCTAssertNil(check(smoky, thresholds: off).air)
-        XCTAssertEqual(check(smoky, thresholds: off).level, .great)
-        XCTAssertFalse(WalkAdvisor.hasBadAirForWalking(smoky, off))
-        XCTAssertTrue(WalkAdvisor.hasBadAirForWalking(smoky, .standard))
-    }
-
-    func testIsWalkableAgreesWithTheCheck() {
-        for hour in [slot(), slot(airBand: 2), slot(pavement: 49), slot(wind: 15), slot(rain: 40), slot(icon: "01n")] {
-            XCTAssertEqual(WalkConditions.isWalkable(hour, thresholds), check(hour).isWalkable)
-        }
-    }
-
-    func testAdviceForAReadingTakesNowFromTheReading() {
-        // A hurricane in the reading, under a calm forecast hour: the reading is what's happening.
-        let reading = CurrentWeather(
-            cityName: "Austin", conditionMain: "Clear", description: "Clear sky", iconCode: "01d",
-            temperature: 18, feelsLike: 18, tempMin: 10, tempMax: 20, humidityPercent: 50, pressureHpa: 1013,
-            windSpeed: 35, windDeg: 90, visibilityMeters: 10_000, cloudPercent: 0, units: .metric,
-            sunriseEpoch: nil, sunsetEpoch: nil
-        )
-        let start = Int(noon.timeIntervalSince1970)
-        let day = DayForecast(
-            dateLabel: "Fri, Nov 7", conditionMain: "Clear", description: "clear", iconCode: "01d",
-            temperature: 18, feelsLike: 18, tempMin: 10, tempMax: 20, units: .metric,
-            hourlySlots: [slot(epoch: start), slot("4 PM", epoch: start + 3600)]
-        )
-        let advice = WalkAdvisor.advice(for: reading, forecast: [day], at: noon, thresholds: thresholds, hasDog: true)
-        XCTAssertEqual(advice?.rating, .danger)
-        XCTAssertNil(WalkAdvisor.advice(for: reading, forecast: [], at: noon, thresholds: thresholds, hasDog: true))
     }
 
     // MARK: - Rain now by the 15-minute forecast
@@ -710,17 +470,6 @@ final class WalkCheckTests: XCTestCase {
         // The reading's own storm stands too.
         let storm = reading(conditionMain: "Thunderstorm", description: "thunderstorm", iconCode: "11d")
         XCTAssertEqual(storm.withRainNow(forecast(quarters: quarters(wetFrom: 0)), at: noon), storm)
-    }
-
-    func testTheQuarterHourForecastDecidesWhetherTheHourUnderWayRulesOutAWalkForRain() {
-        // Dry now with rain from 12:45: the hour's 40% doesn't stop a walk now, so the card and the
-        // rain alert's "Walk now" agree.
-        XCTAssertEqual(walkNow(forecast(hourChance: 40, quarters: quarters(wetFrom: 3)))?.rating, .great)
-        // Wet now: rain, whatever the hour's chance.
-        XCTAssertNotEqual(walkNow(forecast(quarters: quarters(wetFrom: 0)))?.rating, .great)
-        // Without a 15-minute forecast the hour's chance stands, and a storm hour keeps its chance.
-        XCTAssertNotEqual(walkNow(forecast(hourChance: 40, quarters: nil))?.rating, .great)
-        XCTAssertNotEqual(walkNow(forecast(hourChance: 80, icon: "11d", quarters: quarters(wetFrom: 3)))?.rating, .great)
     }
 
     func testTheWalkCardIsNotGreatWhileTheQuarterHourForecastHasRainFalling() {
@@ -816,15 +565,6 @@ final class WalkCheckTests: XCTestCase {
         later[0].hourlySlots[1] = slot("1 PM", wind: 35, epoch: start + 3600)
         XCTAssertEqual(reading(wind: 2).withHurricaneNow(later, at: noon), reading(wind: 2))
         XCTAssertEqual(reading(wind: 40).withHurricaneNow(hurricaneHour, at: noon), reading(wind: 40))
-    }
-
-    func testTheWalkCardShowsWithADogAndADangerWarningForEveryone() {
-        let okay = WalkAdvice(rating: .okay, bestTimeLabel: "4 PM")
-        let danger = WalkAdvice(rating: .danger, bestTimeLabel: nil)
-        XCTAssertTrue(okay.showsCard(hasDog: true, cardEnabled: true))
-        XCTAssertFalse(okay.showsCard(hasDog: false, cardEnabled: true))
-        XCTAssertFalse(okay.showsCard(hasDog: true, cardEnabled: false))
-        XCTAssertTrue(danger.showsCard(hasDog: false, cardEnabled: false))
     }
 
     func testTheWalksReasonComesBeforeASeasonalThemesCaption() {

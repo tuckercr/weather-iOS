@@ -85,16 +85,6 @@ final class WeatherFormattingTests: XCTestCase {
         XCTAssertEqual(WeatherFormatting.wind(12.4, units: .metric), "12 m/s")
     }
 
-    func testRainChanceUnder10PercentIsHiddenAndTheRestRoundsToTheNearest10() {
-        XCTAssertNil(WeatherFormatting.rainChance(0))
-        XCTAssertNil(WeatherFormatting.rainChance(9))
-        XCTAssertEqual(WeatherFormatting.rainChance(10), 10)
-        XCTAssertEqual(WeatherFormatting.rainChance(14), 10)
-        XCTAssertEqual(WeatherFormatting.rainChance(37), 40)
-        XCTAssertEqual(WeatherFormatting.rainChance(45), 50)
-        XCTAssertEqual(WeatherFormatting.rainChance(96), 100)
-    }
-
     func testTemperaturesAreWholeDegrees() {
         XCTAssertEqual(WeatherFormatting.temperature(56.3, units: .imperial, showsUnit: true), "56 °F")
         XCTAssertEqual(WeatherFormatting.temperature(56.5, units: .imperial, showsUnit: true), "57 °F")

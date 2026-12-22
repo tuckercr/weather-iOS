@@ -1,4 +1,5 @@
 import Foundation
+@preconcurrency import SunnyMistyRules
 
 enum WeatherFormatting {
     /// Whole degrees: forecasts aren't accurate to a tenth, and other weather apps don't show one.
@@ -31,22 +32,22 @@ enum WeatherFormatting {
         }
     }
 
-    /// A chance of rain as shown: nil under 10%, where it's noise (most dry hours forecast 1%), and
-    /// otherwise to the nearest 10%, like Apple and Google Weather, since the forecast isn't more precise.
+    /// A chance of rain as shown: nil under 10%, where it's noise, and otherwise to the nearest 10%.
+    /// The shared `displayedRainChance`.
     static func rainChance(_ percent: Int) -> Int? {
-        percent < 10 ? nil : (percent + 5) / 10 * 10
+        DisplayedKt.displayedRainChance(percent: Int32(clamping: percent)).map { Int($0.int32Value) }
     }
 
     /// An hour's chance of rain as the hourly strip shows it, with a hidden chance (under 10%) as 0.
-    /// Every rule that weighs an hour's chance (the walk limit, "rain" against "maybe rain") reads
-    /// this, so an hour shown as 60% is "rain" and one shown as 30% meets a 30% walk limit.
+    /// Every rule that weighs an hour's chance reads the same number (the shared `shownRainChance`).
     static func shownRainChance(_ percent: Int) -> Int {
         rainChance(percent) ?? 0
     }
 
-    /// A speed that would show as 0 (whole mph, or m/s to one decimal): written as a plain 0, and calm.
+    /// A speed that would show as 0 (whole mph, or m/s to one decimal): written as a plain 0, and
+    /// calm. The shared `isCalmWind`.
     static func isCalm(_ speed: Double, units: WeatherUnits) -> Bool {
-        speed < (units == .imperial ? 0.5 : 0.05)
+        DisplayedKt.isCalmWind(speed: speed, units: units.shared)
     }
 
     /// Whether distances (visibility) read in miles: the app's unit choice, or for "Use system

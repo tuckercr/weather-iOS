@@ -1,7 +1,8 @@
 import Foundation
+@preconcurrency import SunnyMistyRules
 
 /// A sunrise or a sunset, shown in the hourly strip as a slim marker between the hours it falls
-/// between ("6:50" between 6 PM and 7 PM). Same rules as Android's `util/SunEvents.kt`.
+/// between ("6:50" between 6 PM and 7 PM). The rules are the shared module's (`SunEvents.kt`).
 struct SunEvent: Equatable, Identifiable {
     enum Kind: Equatable {
         case sunrise, sunset
@@ -30,16 +31,19 @@ struct SunEvent: Equatable, Identifiable {
 
     /// The forecast's sunrises and sunsets, from Open-Meteo. When it has none (the OpenWeather
     /// 3-hourly fallback, or a forecast cached before they were kept), today's from `weather`, the
-    /// current reading with its sun times moved to today, so the strip has no tomorrow's sunrise.
+    /// current reading with its sun times moved to today. The shared `sunEvents`.
     static func all(forecast: [DayForecast], weather: CurrentWeather) -> [SunEvent] {
-        let fromForecast = forecast.flatMap { day in
-            [day.sunriseEpoch.map { SunEvent(kind: .sunrise, epochSeconds: $0) },
-             day.sunsetEpoch.map { SunEvent(kind: .sunset, epochSeconds: $0) }].compactMap { $0 }
-        }
-        if !fromForecast.isEmpty { return fromForecast.sorted { $0.epochSeconds < $1.epochSeconds } }
-        // A sunrise after the sunset isn't a day (polar day or night), as for the Daylight tile.
-        guard let sunrise = weather.sunriseEpoch, let sunset = weather.sunsetEpoch, sunrise < sunset else { return [] }
-        return [SunEvent(kind: .sunrise, epochSeconds: sunrise), SunEvent(kind: .sunset, epochSeconds: sunset)]
+        SunEventsKt.sunEvents(forecast: forecast.map(\.shared), weather: weather.shared).map(SunEvent.init)
+    }
+}
+
+extension SunEvent {
+    init(_ event: SunnyMistyRules.SunEvent) {
+        self.init(kind: event.sunrise ? .sunrise : .sunset, epochSeconds: Int(event.epochSeconds))
+    }
+
+    var shared: SunnyMistyRules.SunEvent {
+        SunnyMistyRules.SunEvent(sunrise: kind == .sunrise, epochSeconds: Int64(epochSeconds))
     }
 }
 
@@ -56,18 +60,20 @@ enum HourlyStripItem: Equatable, Identifiable {
     }
 
     /// The hours with each sunrise and sunset still to come placed before the first hour starting at
-    /// or after it, so a 6:50 sunset sits between 6 PM and 7 PM, and one at 7:00 before 7 PM. One
-    /// before the first hour or after the last starts isn't between two of them, so it's left out.
+    /// or after it, so a 6:50 sunset sits between 6 PM and 7 PM. The shared `hourlyStrip`.
     static func strip(_ slots: [HourlySlot], events: [SunEvent], now: Date) -> [HourlyStripItem] {
-        let nowEpoch = Int(now.timeIntervalSince1970)
-        var before: [Int: [SunEvent]] = [:]
-        for event in events where event.epochSeconds > nowEpoch {
-            guard let index = slots.firstIndex(where: { ($0.epochSeconds ?? .min) >= event.epochSeconds }),
-                  index > 0 else { continue }
-            before[index, default: []].append(event)
-        }
-        return slots.enumerated().flatMap { index, slot in
-            (before[index] ?? []).sorted { $0.epochSeconds < $1.epochSeconds }.map(HourlyStripItem.sun) + [.hour(slot)]
+        let shared = slots.map(\.shared)
+        // The slots come back by identity, so `shared` must outlive the lookups: a released wrapper
+        // could come back as a new object, or another's address.
+        return withExtendedLifetime(shared) {
+            let index = Dictionary(shared.enumerated().map { (ObjectIdentifier($0.element), $0.offset) }, uniquingKeysWith: { first, _ in first })
+            return SunEventsKt.hourlyStrip(slots: shared, events: events.map(\.shared), nowEpochSeconds: Shared.epoch(now)).compactMap { item in
+                switch item {
+                case let hour as HourlyStripItemHour: index[ObjectIdentifier(hour.slot)].map { .hour(slots[$0]) }
+                case let sun as HourlyStripItemSun: .sun(SunEvent(sun.event))
+                default: nil
+                }
+            }
         }
     }
 }

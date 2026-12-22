@@ -8,8 +8,10 @@ Sunny & Misty is a weather app in which Sunny (a dog) and Misty (a cat) act out 
 walk advice for dog owners and notifications. This repo is the iOS app (SwiftUI, iOS 17+). The
 Android app is a separate repo, tuckercr/weather-android (checked out at `~/StudioProjects/cats-dogs`).
 The two share one design, one Firebase project and the same Remote Config keys, and features ship on
-both with the same wording. Comments often name the Android counterpart ("Same rules as Android's
-`util/StaleWeather.kt`"): keep the two in step, or record the gap in NOTES.md.
+both with the same wording. The rules that decide what the apps say live once, in Kotlin
+Multiplatform: tuckercr/sunny-misty-shared (checked out at `~/StudioProjects/sunny-misty-shared`;
+its CLAUDE.md, README.md and DECISIONS.md explain them). Change a rule there, not here. Elsewhere,
+comments often name the Android counterpart: keep the two in step, or record the gap in NOTES.md.
 
 - The app is only ever called "Sunny & Misty". The Xcode project, target, scheme and source folders
   keep the old `Cats&Dogs` name on purpose; the bundle ID is `com.fangjet.weather`. "Furcast" was an
@@ -35,6 +37,11 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
 
 # Build for a simulator without touching it, then simctl install / launch
   -destination 'generic/platform=iOS Simulator' ARCHS=arm64
+
+# The project uses the released shared package by version. To try unreleased rules, add the
+# shared checkout as a local package in Xcode (it overrides the remote one; don't commit it) and build:
+(cd ~/StudioProjects/sunny-misty-shared && DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  ./gradlew :rules:assembleSunnyMistyRulesReleaseXCFramework)
 
 # The user's iPhone (find its UDID with `xcrun devicectl list devices`; it must be unlocked)
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild build \
@@ -90,16 +97,26 @@ xcrun simctl launch --terminate-running-process CatsDogs-Tests com.fangjet.weath
   and forecast per city. `LocationWeatherRepository` is the one way to a saved location's weather:
   its cache, and refreshes that fetch in the user's units and cache the result. The screen, the
   background refresh and the notifications all use it. Cached data shows at once and stays on
-  screen if a refresh fails; `Utilities/StaleWeather` decides how an old reading is shown.
+  screen if a refresh fails; the shared rules (through `Utilities/StaleWeather`) decide how an old
+  reading is shown.
 - **Time zones.** Everything shown for a city uses the city's time zone (`CurrentWeather.timeZone`),
   including "today", night captions and seasonal themes. Only the 8:30 notifications use the
   device clock.
-- **Layers.** `Domain/` holds the rules with no UI in them (`PetMood`, `WalkAdvisor`, `WalkCheck`,
-  `PetWeatherThresholds`, `SeasonalTheme`); their colours are view extensions (`PetMood+Colors`,
-  `SeasonalTheme+Colors`). Only `Views/` imports SwiftUI.
+- **Shared rules.** The walk advice and checks, Paw Check, moods, outfits, seasonal themes, stale
+  readings, next rain, the rain outlook, today's tiles, air quality bands, today and its high and
+  low, the shown rain chance and the review prompt are the shared module's (`SunnyMistyRules`, a
+  local Swift package of its XCFramework; plain Objective-C export, no SKIE). They return values,
+  never text. `Domain/SharedRules+Bridging.swift` converts the app's models (still the cache's
+  Codable format) to the shared ones (epoch seconds as `Int64`, the city's UTC offset) and back;
+  the app's Swift types (`WalkAdvice`, `WalkCheck`, `PetMood`, `SeasonalTheme`, the tiles' enums)
+  mirror the shared results, enums case for case, and the wording stays in the app with the same
+  String Catalog keys. Files that touch the shared types `@preconcurrency import SunnyMistyRules`;
+  the shared types whose names the app's take are under `Shared.` (`Shared.HourlySlot`).
+- **Layers.** `Domain/` holds the Swift side of the rules (no UI); their colours are view
+  extensions (`PetMood+Colors`, `SeasonalTheme+Colors`). Only `Views/` imports SwiftUI.
 - **Pets.** `PetMood.forConditions` maps conditions to one of 9 moods, which choose the hero card's
-  colour, ink and caption; `PetScene` draws the pets in code. A `SeasonalTheme` (built-in
-  `SeasonalThemes.json`, replaceable from Remote Config `seasonal_themes`) can override the hero
+  colour, ink and caption; `PetScene` draws the pets in code. A `SeasonalTheme` (the shared
+  built-in list, replaceable from Remote Config `seasonal_themes`) can override the hero
   colours, caption and decorations on its dates. `WalkAdvisor` rates walks for the walk card, the
   briefing and the walk nudges, with `PetWeatherThresholds` (Remote Config, validated, always °C).
 - **Notifications.** iOS can't run code at a set time, so `NotificationPlanner` (pure, unit tested)

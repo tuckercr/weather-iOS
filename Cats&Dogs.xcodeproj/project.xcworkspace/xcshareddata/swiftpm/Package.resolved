@@ -1,5 +1,5 @@
 {
-  "originHash" : "c63c63846d9c539229e96de38d6af51417e28c0ee9a0bc48bd0f0f19d923c329",
+  "originHash" : "7d8df27552d9ab20e0c5df1f6619628935eb422d029cec2707e5f715c372b4c8",
   "pins" : [
     {
       "identity" : "abseil-cpp-binary",
@@ -116,6 +116,15 @@
       "state" : {
         "revision" : "f4a19a3c313dc2616c70bb49d29a799fb16be837",
         "version" : "2.4.1"
+      }
+    },
+    {
+      "identity" : "sunny-misty-shared",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/tuckercr/sunny-misty-shared",
+      "state" : {
+        "revision" : "6ee361249a5b40703ad04ea04497b7beb98f13f3",
+        "version" : "1.0.0"
       }
     }
   ],

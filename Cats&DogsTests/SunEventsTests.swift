@@ -45,41 +45,6 @@ final class SunEventsTests: XCTestCase {
         )
     }
 
-    func testASunsetSitsBetweenTheHoursItFallsBetween() {
-        let items = HourlyStripItem.strip(
-            slots(17...20),
-            events: [SunEvent(kind: .sunset, epochSeconds: at(18, 50))],
-            now: Date(timeIntervalSince1970: TimeInterval(at(17, 20)))
-        )
-
-        XCTAssertEqual(ids(items), ["17", "18", "sunset", "19", "20"])
-    }
-
-    func testOneOnTheHourGoesBeforeThatHour() {
-        let items = HourlyStripItem.strip(
-            slots(5...8),
-            events: [SunEvent(kind: .sunrise, epochSeconds: at(7))],
-            now: Date(timeIntervalSince1970: TimeInterval(at(5)))
-        )
-
-        XCTAssertEqual(ids(items), ["5", "6", "sunrise", "7", "8"])
-    }
-
-    func testOnesAlreadyPastOrBeyondTheLastHourAreLeftOut() {
-        let items = HourlyStripItem.strip(
-            slots(18...22),
-            events: [
-                // Ten minutes ago, though its hour is still on the strip.
-                SunEvent(kind: .sunset, epochSeconds: at(18, 10)),
-                // After the last hour starts, so not between two of them.
-                SunEvent(kind: .sunrise, epochSeconds: at(22, 30)),
-            ],
-            now: Date(timeIntervalSince1970: TimeInterval(at(18, 20)))
-        )
-
-        XCTAssertEqual(ids(items), ["18", "19", "20", "21", "22"])
-    }
-
     func testTheEveningsStripHasTonightsSunsetAndTomorrowsSunrise() {
         let forecast = [
             day(sunrise: at(7, 2), sunset: at(16, 40)),
@@ -96,15 +61,6 @@ final class SunEventsTests: XCTestCase {
         XCTAssertEqual(ids(items).filter { !$0.allSatisfy(\.isNumber) }, ["sunset", "sunrise"])
         XCTAssertEqual(ids(items)[1...3], ["16", "sunset", "17"])
         XCTAssertEqual(ids(items)[17...19], ["31", "sunrise", "32"])
-    }
-
-    func testWithoutTheForecastsSunTimesTheReadingsAreUsed() {
-        let events = SunEvent.all(forecast: [day(sunrise: nil, sunset: nil)], weather: reading(sunrise: at(7), sunset: at(16)))
-
-        XCTAssertEqual(events, [SunEvent(kind: .sunrise, epochSeconds: at(7)), SunEvent(kind: .sunset, epochSeconds: at(16))])
-        // A sunrise that isn't before the sunset isn't a day.
-        XCTAssertEqual(SunEvent.all(forecast: [], weather: reading(sunrise: at(16), sunset: at(16))), [])
-        XCTAssertEqual(SunEvent.all(forecast: [], weather: reading(sunrise: nil, sunset: nil)), [])
     }
 
     func testTheTimeIsShortOnTheStripAndInFullForVoiceOver() {

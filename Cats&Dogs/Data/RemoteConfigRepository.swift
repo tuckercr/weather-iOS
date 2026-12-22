@@ -412,7 +412,7 @@ final class RemoteConfigRepository {
 
     private func themes(fromJSON json: String) -> [SeasonalTheme]? {
         if let lastThemes, lastThemes.json == json { return lastThemes.themes }
-        let themes = SeasonalThemes.parse(Data(json.utf8))
+        let themes = SeasonalThemes.parse(json)
         lastThemes = (json, themes)
         return themes
     }
